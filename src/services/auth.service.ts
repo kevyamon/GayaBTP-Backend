@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { User } from '../models/user.model';
+import { User, UserRole } from '../models/user.model';
 import { ProProfile } from '../models/proProfile.model';
 import { AppError } from '../utils/appError';
 import {
@@ -22,9 +22,7 @@ export type { SafeUser, SafeProProfile, AuthTokens, AuthResult };
 class AuthService {
   async registerParticulier(input: RegisterParticulierInput): Promise<AuthResult> {
     const existing = await User.findOne({ email: input.email }).lean();
-    if (existing) {
-      throw AppError.conflict('Un compte existe déjà avec cette adresse e-mail.');
-    }
+    if (existing) throw AppError.conflict('Un compte existe déjà avec cette adresse e-mail.');
 
     const user = await User.create({
       name: input.name,
@@ -35,20 +33,7 @@ class AuthService {
       status: 'active',
     });
 
-    const tokenPayload: AccessTokenPayload = {
-      userId: user._id.toString(),
-      role: user.role,
-      email: user.email,
-    };
-
-    const tokens: AuthTokens = {
-      accessToken: generateAccessToken(tokenPayload),
-      refreshToken: generateRefreshToken({
-        userId: user._id.toString(),
-        tokenVersion: user.tokenVersion,
-      }),
-    };
-
+    const tokens = this.generateTokens(user._id.toString(), user.role, user.email, user.tokenVersion);
     logger.info('AUTH', `Inscription particulier : ${user.email}`);
     emailService.sendWelcomeEmail(user.email, user.name, 'particulier').catch((err) =>
       logger.error('NOTIFICATION', `Échec e-mail bienvenue ${user.email}`, err)
@@ -59,9 +44,7 @@ class AuthService {
 
   async registerProfessionnel(input: RegisterProInput): Promise<AuthResult> {
     const existing = await User.findOne({ email: input.email }).lean();
-    if (existing) {
-      throw AppError.conflict('Un compte existe déjà avec cette adresse e-mail.');
-    }
+    if (existing) throw AppError.conflict('Un compte existe déjà avec cette adresse e-mail.');
 
     const user = await User.create({
       name: input.name,
@@ -91,20 +74,7 @@ class AuthService {
       projects: [],
     });
 
-    const tokenPayload: AccessTokenPayload = {
-      userId: user._id.toString(),
-      role: user.role,
-      email: user.email,
-    };
-
-    const tokens: AuthTokens = {
-      accessToken: generateAccessToken(tokenPayload),
-      refreshToken: generateRefreshToken({
-        userId: user._id.toString(),
-        tokenVersion: user.tokenVersion,
-      }),
-    };
-
+    const tokens = this.generateTokens(user._id.toString(), user.role, user.email, user.tokenVersion);
     logger.info('AUTH', `Inscription pro (${input.category}) : ${user.email}`);
     emailService.sendWelcomeEmail(user.email, user.name, 'professionnel').catch((err) =>
       logger.error('NOTIFICATION', `Échec e-mail bienvenue pro ${user.email}`, err)
@@ -132,20 +102,7 @@ class AuthService {
       proProfile = await ProProfile.findOne({ userId: user._id });
     }
 
-    const tokenPayload: AccessTokenPayload = {
-      userId: user._id.toString(),
-      role: user.role,
-      email: user.email,
-    };
-
-    const tokens: AuthTokens = {
-      accessToken: generateAccessToken(tokenPayload),
-      refreshToken: generateRefreshToken({
-        userId: user._id.toString(),
-        tokenVersion: user.tokenVersion,
-      }),
-    };
-
+    const tokens = this.generateTokens(user._id.toString(), user.role, user.email, user.tokenVersion);
     return {
       user: user.toJSON() as unknown as SafeUser,
       proProfile: proProfile ? (proProfile.toJSON() as unknown as SafeProProfile) : null,
@@ -154,7 +111,7 @@ class AuthService {
   }
 
   async loginWithGoogle(idToken: string): Promise<AuthResult> {
-    let payload: { email?: string; email_verified?: string | boolean; name?: string; picture?: string };
+    let payload: { email?: string; email_verified?: string | boolean; name?: string; picture?: string; sub?: string };
     try {
       const googleRes = await axios.get(
         `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`
@@ -184,9 +141,19 @@ class AuthService {
       logger.info('AUTH', `Compte créé via Google OAuth : ${email}`);
     } else if (user.status === 'suspended') {
       throw AppError.forbidden('Ce compte est suspendu. Veuillez contacter le support.');
-    } else if (payload.picture && !user.avatar) {
-      user.avatar = payload.picture;
-      await user.save();
+    } else {
+      let isChanged = false;
+      if (payload.name && payload.name !== user.name) {
+        user.name = payload.name;
+        isChanged = true;
+      }
+      if (payload.picture && payload.picture !== user.avatar) {
+        user.avatar = payload.picture;
+        isChanged = true;
+      }
+      if (isChanged) {
+        await user.save();
+      }
     }
 
     let proProfile = null;
@@ -194,20 +161,7 @@ class AuthService {
       proProfile = await ProProfile.findOne({ userId: user._id });
     }
 
-    const tokenPayload: AccessTokenPayload = {
-      userId: user._id.toString(),
-      role: user.role,
-      email: user.email,
-    };
-
-    const tokens: AuthTokens = {
-      accessToken: generateAccessToken(tokenPayload),
-      refreshToken: generateRefreshToken({
-        userId: user._id.toString(),
-        tokenVersion: user.tokenVersion,
-      }),
-    };
-
+    const tokens = this.generateTokens(user._id.toString(), user.role, user.email, user.tokenVersion);
     return {
       user: user.toJSON() as unknown as SafeUser,
       proProfile: proProfile ? (proProfile.toJSON() as unknown as SafeProProfile) : null,
@@ -218,34 +172,15 @@ class AuthService {
   async refreshTokens(refreshToken: string): Promise<AuthTokens> {
     const payload = verifyRefreshToken(refreshToken);
     const user = await User.findById(payload.userId);
-    if (!user || user.status !== 'active') {
-      throw AppError.unauthorized('Utilisateur inexistant ou désactivé.');
-    }
+    if (!user || user.status !== 'active') throw AppError.unauthorized('Utilisateur inexistant ou désactivé.');
+    if (user.tokenVersion !== payload.tokenVersion) throw AppError.unauthorized('Session révoquée. Veuillez vous reconnecter.');
 
-    if (user.tokenVersion !== payload.tokenVersion) {
-      throw AppError.unauthorized('Session révoquée. Veuillez vous reconnecter.');
-    }
-
-    const tokenPayload: AccessTokenPayload = {
-      userId: user._id.toString(),
-      role: user.role,
-      email: user.email,
-    };
-
-    return {
-      accessToken: generateAccessToken(tokenPayload),
-      refreshToken: generateRefreshToken({
-        userId: user._id.toString(),
-        tokenVersion: user.tokenVersion,
-      }),
-    };
+    return this.generateTokens(user._id.toString(), user.role, user.email, user.tokenVersion);
   }
 
   async getMe(userId: string): Promise<{ user: SafeUser; proProfile?: SafeProProfile | null }> {
     const user = await User.findById(userId).lean();
-    if (!user) {
-      throw AppError.notFound('Utilisateur introuvable.');
-    }
+    if (!user) throw AppError.notFound('Utilisateur introuvable.');
 
     let proProfile: SafeProProfile | null = null;
     if (user.role === 'professionnel') {
@@ -288,20 +223,20 @@ class AuthService {
   async changePassword(userId: string, currentPass: string, newPass: string): Promise<void> {
     const user = await User.findById(userId).select('+password');
     if (!user) throw AppError.notFound('Utilisateur introuvable.');
-
     if (!user.password || !(await user.comparePassword(currentPass))) {
       throw AppError.unauthorized('Le mot de passe actuel est incorrect.');
     }
-
     user.password = newPass;
     user.tokenVersion += 1;
     await user.save();
-    logger.info('AUTH', `Mot de passe modifié pour ${userId}`);
   }
 
-  async revokeAllSessions(userId: string): Promise<void> {
-    await User.findByIdAndUpdate(userId, { $inc: { tokenVersion: 1 } });
-    logger.info('AUTH', `Sessions révoquées pour ${userId}`);
+  private generateTokens(userId: string, role: UserRole, email: string, tokenVersion: number): AuthTokens {
+    const tokenPayload: AccessTokenPayload = { userId, role, email };
+    return {
+      accessToken: generateAccessToken(tokenPayload),
+      refreshToken: generateRefreshToken({ userId, tokenVersion }),
+    };
   }
 }
 
