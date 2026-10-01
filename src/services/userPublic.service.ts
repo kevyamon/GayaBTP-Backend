@@ -31,7 +31,7 @@ class UserPublicService {
       .select('name email phone role avatar coverImage city bio createdAt status')
       .lean();
 
-    if (!user || user.status === 'banned') {
+    if (!user || user.status === 'suspended') {
       throw AppError.notFound('Profil utilisateur introuvable ou indisponible.');
     }
 

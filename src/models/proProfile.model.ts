@@ -16,6 +16,9 @@ export type VerificationStatus =
   | 'rejected'
   | 'revoked';
 
+export type BadgeTier = 'none' | 'bronze' | 'silver' | 'gold';
+export type PlanTierSlug = 'none' | 'starter' | 'pro' | 'premium';
+
 export interface IProService {
   _id?: Types.ObjectId;
   title: string;
@@ -50,6 +53,15 @@ export interface IProProfile extends Document {
   services: IProService[];
   projects: IProProject[];
   subscriptionId?: Types.ObjectId;
+  planSlug: PlanTierSlug;
+  badgeTier: BadgeTier;
+  priorityRank: number; // 0=Gratuit, 1=Bronze(Starter), 2=Argent(Pro), 3=Or(Premium)
+  subscriptionExpiresAt?: Date;
+  maxServicesAllowed: number;
+  isFeaturedHome: boolean;
+  unlimitedQuotes: boolean;
+  viewsCount: number;
+  leadsCount: number;
   verificationStatus: VerificationStatus;
   isVerified: boolean;
   isActive: boolean;
@@ -141,6 +153,50 @@ const proProfileSchema = new Schema<IProProfile>(
       type: Schema.Types.ObjectId,
       ref: 'Subscription',
     },
+    planSlug: {
+      type: String,
+      enum: ['none', 'starter', 'pro', 'premium'],
+      default: 'none',
+      index: true,
+    },
+    badgeTier: {
+      type: String,
+      enum: ['none', 'bronze', 'silver', 'gold'],
+      default: 'none',
+      index: true,
+    },
+    priorityRank: {
+      type: Number,
+      default: 0,
+      index: true,
+    },
+    subscriptionExpiresAt: {
+      type: Date,
+      index: true,
+    },
+    maxServicesAllowed: {
+      type: Number,
+      default: 1,
+    },
+    isFeaturedHome: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
+    unlimitedQuotes: {
+      type: Boolean,
+      default: false,
+    },
+    viewsCount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    leadsCount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
     verificationStatus: {
       type: String,
       enum: [
@@ -170,7 +226,8 @@ const proProfileSchema = new Schema<IProProfile>(
   }
 );
 
-proProfileSchema.index({ category: 1, city: 1, isVerified: -1 });
+proProfileSchema.index({ priorityRank: -1, isVerified: -1, createdAt: -1 });
+proProfileSchema.index({ category: 1, city: 1, priorityRank: -1 });
 proProfileSchema.index({ specialties: 1, city: 1 });
 
 export const ProProfile: Model<IProProfile> = model<IProProfile>(

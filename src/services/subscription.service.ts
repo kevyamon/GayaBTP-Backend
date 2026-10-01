@@ -20,11 +20,11 @@ class SubscriptionService {
   private defaultStarterQuotas: EffectiveQuotas = {
     planName: 'Starter',
     planSlug: 'starter',
-    maxServices: 3,
+    maxServices: 1,
     maxBioChars: 300,
     maxPhotosPerProject: 2,
     visibility: 'standard',
-    hasProBadge: false,
+    hasProBadge: true,
   };
 
   async getEffectiveQuotas(userId: Types.ObjectId | string): Promise<EffectiveQuotas> {

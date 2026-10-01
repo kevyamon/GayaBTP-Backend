@@ -53,7 +53,7 @@ class ProService {
     const [pros, total] = await Promise.all([
       ProProfile.find(query)
         .populate('userId', 'name avatar')
-        .sort({ isVerified: -1, createdAt: -1 })
+        .sort({ priorityRank: -1, isVerified: -1, createdAt: -1 })
         .skip(skip)
         .limit(filters.limit)
         .lean() as unknown as Partial<IProProfile>[],

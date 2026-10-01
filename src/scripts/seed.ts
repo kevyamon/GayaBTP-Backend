@@ -25,42 +25,42 @@ const seedDatabase = async () => {
       logger.info('SYSTEM', 'Configuration globale initialisee avec Mode Gratuit ACTIF par defaut.');
     }
 
-    // 2. Initialisation des Plans d Abonnement de lancement
+    // 2. Initialisation des Plans d Abonnement officiels
     const plansCount = await SubscriptionPlan.countDocuments();
     if (plansCount === 0) {
       await SubscriptionPlan.create([
         {
           name: 'Starter',
           slug: 'starter',
-          priceFCFA: 1000,
+          priceFCFA: 14900,
           durationDays: 30,
-          maxServices: 3,
+          maxServices: 1,
           maxBioChars: 300,
           maxPhotosPerProject: 2,
           visibility: 'standard',
-          hasProBadge: false,
+          hasProBadge: true,
           isFeaturedHome: false,
           isActive: true,
         },
         {
           name: 'Pro',
           slug: 'pro',
-          priceFCFA: 2500,
+          priceFCFA: 34900,
           durationDays: 30,
-          maxServices: 8,
+          maxServices: 5,
           maxBioChars: 800,
           maxPhotosPerProject: 5,
           visibility: 'prioritaire',
           hasProBadge: true,
-          isFeaturedHome: false,
+          isFeaturedHome: true,
           isActive: true,
         },
         {
           name: 'Premium',
           slug: 'premium',
-          priceFCFA: 5000,
+          priceFCFA: 64900,
           durationDays: 30,
-          maxServices: -1, // Illimite
+          maxServices: 20,
           maxBioChars: 2000,
           maxPhotosPerProject: 10,
           visibility: 'maximale',
@@ -69,7 +69,7 @@ const seedDatabase = async () => {
           isActive: true,
         },
       ]);
-      logger.info('SYSTEM', 'Plans d abonnement de lancement (1000, 2500, 5000 FCFA) initialises.');
+      logger.info('SYSTEM', 'Plans d abonnement officiels (14 900, 34 900, 64 900 FCFA) initialises.');
     }
 
     // 3. Initialisation des Portails Fonciers Officiels de Cote d Ivoire

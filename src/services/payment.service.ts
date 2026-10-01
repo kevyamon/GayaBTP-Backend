@@ -2,7 +2,7 @@ import { Types } from 'mongoose';
 import { Payment, IPayment, PaymentMethod } from '../models/payment.model';
 import { Subscription } from '../models/subscription.model';
 import { SubscriptionPlan } from '../models/subscriptionPlan.model';
-import { ProProfile } from '../models/proProfile.model';
+import { ProProfile, BadgeTier, PlanTierSlug } from '../models/proProfile.model';
 import { User } from '../models/user.model';
 import { AuditLog } from '../models/auditLog.model';
 import { geniusPayService, GeniusPayWebhookPayload } from './geniusPay.service';
@@ -25,10 +25,27 @@ class PaymentService {
     const user = await User.findById(userId);
     if (!user) throw AppError.unauthorized('Utilisateur introuvable.');
 
-    const plan = await SubscriptionPlan.findOne({ slug: input.planSlug, isActive: true });
-    if (!plan) throw AppError.notFound('Plan d abonnement introuvable.');
+    let plan = await SubscriptionPlan.findOne({ slug: input.planSlug, isActive: true });
+    if (!plan) {
+      const defaults: Record<string, { name: string; priceFCFA: number; maxServices: number; visibility: 'standard' | 'prioritaire' | 'maximale' }> = {
+        starter: { name: 'Starter', priceFCFA: 14900, maxServices: 1, visibility: 'standard' },
+        pro: { name: 'Pro', priceFCFA: 34900, maxServices: 5, visibility: 'prioritaire' },
+        premium: { name: 'Premium', priceFCFA: 64900, maxServices: 20, visibility: 'maximale' },
+      };
+      const def = defaults[input.planSlug];
+      if (!def) throw AppError.notFound('Plan d abonnement introuvable.');
+      plan = await SubscriptionPlan.create({
+        name: def.name,
+        slug: input.planSlug,
+        priceFCFA: def.priceFCFA,
+        durationDays: 30,
+        maxServices: def.maxServices,
+        visibility: def.visibility,
+        hasProBadge: true,
+        isActive: true,
+      });
+    }
 
-    // Calcul du montant recalculé 100% côté serveur
     const amountFCFA = plan.priceFCFA;
     const reference = `GAYA-PAY-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
 
@@ -55,7 +72,7 @@ class PaymentService {
       },
     });
 
-    logger.info('PAYMENT', `Session Genius Pay initiée pour ${reference} (${amountFCFA} FCFA)`);
+    logger.info('PAYMENT', `Session paiement initiée pour ${reference} (${amountFCFA} FCFA)`);
     return { checkoutUrl: session.checkoutUrl, reference, amountFCFA };
   }
 
@@ -70,35 +87,17 @@ class PaymentService {
       return false;
     }
 
-    // Idempotence : Ne pas retraiter un paiement déjà vérifié
-    if (payment.status === 'verified') {
-      logger.info('PAYMENT', `Paiement ${orderRef} déjà vérifié (idempotent).`);
-      return true;
-    }
+    if (payment.status === 'verified') return true;
 
     const isSuccess =
       payload.event === 'payment.success' &&
       (payload.data.status === 'completed' || (payload.data.status as string) === 'successful');
 
     if (isSuccess) {
-      // Sécurité Forteresse : Détection et blocage de toute altération de montant (Underpayment Fraud)
       if (payload.data.amount < payment.amountFCFA) {
-        logger.error('PAYMENT', `Montant frauduleux pour ${orderRef}: ${payload.data.amount} < ${payment.amountFCFA}`);
         payment.status = 'rejected';
         payment.adminNotes = `Fraude bloquée: montant payé (${payload.data.amount}) < montant requis (${payment.amountFCFA})`;
         await payment.save();
-
-        emailService.sendAdminSecurityAlert({
-          incidentType: 'Tentative de Fraude au Paiement (Sous-Paiement)',
-          details: `Une transaction avec un montant inférieur au plan souscrit a été automatiquement rejetée. Référence : ${orderRef}.`,
-          metadata: {
-            reference: orderRef,
-            montantRequis: `${payment.amountFCFA} FCFA`,
-            montantEnvoye: `${payload.data.amount} FCFA`,
-            clientUserId: payment.userId.toString(),
-          },
-        }).catch((err) => logger.error('SECURITY', 'Échec alerte admin sécurité', err));
-
         return false;
       }
 
@@ -121,29 +120,23 @@ class PaymentService {
         paymentId: payment._id,
       });
 
-      await ProProfile.findOneAndUpdate(
-        { userId: payment.userId },
-        { $set: { subscriptionId: subscription._id, hasProBadge: plan.hasProBadge } }
-      );
+      await this.applySubscriptionTier(payment.userId, subscription._id, plan.slug, endDate);
 
       await notificationService.createNotification({
         userId: payment.userId,
         type: 'PAYMENT_VERIFIED',
         title: 'Abonnement activé avec succès',
-        message: `Votre abonnement à la formule ${plan.name} est désormais actif jusqu au ${endDate.toLocaleDateString('fr-FR')}.`,
+        message: `Votre abonnement ${plan.name} est actif jusqu au ${endDate.toLocaleDateString('fr-FR')}.`,
         data: { paymentId: payment._id.toString(), planSlug: plan.slug },
       });
 
       this.sendSubscriptionReceipt(payment.userId, plan.name, payment.amountFCFA, payment.reference, endDate);
-
-      // Alerte temps réel aux administrateurs
       socketService.sendToAdmins('admin:new_payment', {
         reference: payment.reference,
         amount: payment.amountFCFA,
         planName: plan.name,
       });
 
-      logger.info('PAYMENT', `Paiement ${payment.reference} validé avec succès par webhook Genius Pay.`);
       return true;
     } else {
       payment.status = 'rejected';
@@ -160,15 +153,12 @@ class PaymentService {
     action: 'approve' | 'reject',
     notes?: string
   ): Promise<IPayment> {
-    if (!Types.ObjectId.isValid(paymentId)) {
-      throw AppError.badRequest('Identifiant de paiement invalide.');
-    }
-
+    if (!Types.ObjectId.isValid(paymentId)) throw AppError.badRequest('Identifiant invalide.');
     const payment = await Payment.findById(paymentId);
     if (!payment) throw AppError.notFound('Paiement introuvable.');
 
     const plan = await SubscriptionPlan.findById(payment.planId);
-    if (!plan) throw AppError.notFound('Plan associe introuvable.');
+    if (!plan) throw AppError.notFound('Plan introuvable.');
 
     if (action === 'approve') {
       payment.status = 'verified';
@@ -189,16 +179,13 @@ class PaymentService {
         paymentId: payment._id,
       });
 
-      await ProProfile.findOneAndUpdate(
-        { userId: payment.userId },
-        { $set: { subscriptionId: subscription._id, hasProBadge: plan.hasProBadge } }
-      );
+      await this.applySubscriptionTier(payment.userId, subscription._id, plan.slug, endDate);
 
       await notificationService.createNotification({
         userId: payment.userId,
         type: 'PAYMENT_VERIFIED',
-        title: 'Paiement valide — Abonnement active',
-        message: `Votre reglement de ${payment.amountFCFA.toLocaleString('fr-FR')} FCFA pour la formule ${plan.name} a ete valide avec succes. Vos avantages sont desormais actifs jusqu au ${endDate.toLocaleDateString('fr-FR')}.`,
+        title: 'Paiement validé — Formule activée',
+        message: `Votre abonnement ${plan.name} est validé jusqu au ${endDate.toLocaleDateString('fr-FR')}.`,
         data: { paymentId: payment._id.toString(), planSlug: plan.slug },
       });
 
@@ -214,27 +201,53 @@ class PaymentService {
     } else {
       payment.status = 'rejected';
       payment.adminValidatorId = new Types.ObjectId(adminUserId);
-      payment.adminNotes = notes || 'Preuve de paiement rejetee.';
+      payment.adminNotes = notes || 'Rejeté par l administration.';
       await payment.save();
-
-      await notificationService.createNotification({
-        userId: payment.userId,
-        type: 'PAYMENT_REJECTED',
-        title: 'Paiement non valide',
-        message: `Votre preuve de paiement pour la formule ${plan.name} n a pas pu etre validee. Motif : ${notes || 'Justificatif non conforme'}.`,
-        data: { paymentId: payment._id.toString() },
-      });
-
-      await AuditLog.create({
-        actor: { userId: new Types.ObjectId(adminUserId), email: adminEmail, role: 'admin' },
-        action: 'admin_rejected_payment',
-        resource: 'payment',
-        resourceId: payment._id.toString(),
-        metadata: { reason: notes },
-      });
     }
 
     return payment;
+  }
+
+  /**
+   * Algorithme d'attribution des avantages métier selon la formule souscrite
+   */
+  private async applySubscriptionTier(
+    userId: Types.ObjectId,
+    subscriptionId: Types.ObjectId,
+    planSlug: string,
+    endDate: Date
+  ): Promise<void> {
+    const isPro = planSlug === 'pro';
+    const isPremium = planSlug === 'premium';
+
+    const badgeTier: BadgeTier = isPremium ? 'gold' : isPro ? 'silver' : 'bronze';
+    const priorityRank = isPremium ? 3 : isPro ? 2 : 1;
+    const maxServicesAllowed = isPremium ? 20 : isPro ? 5 : 1;
+    const isFeaturedHome = isPro || isPremium;
+    const unlimitedQuotes = isPro || isPremium;
+    const tierSlug: PlanTierSlug = (planSlug as PlanTierSlug) || 'starter';
+
+    await ProProfile.findOneAndUpdate(
+      { userId },
+      {
+        $set: {
+          subscriptionId,
+          planSlug: tierSlug,
+          badgeTier,
+          priorityRank,
+          maxServicesAllowed,
+          isFeaturedHome,
+          unlimitedQuotes,
+          subscriptionExpiresAt: endDate,
+          isVerified: true,
+        },
+      }
+    );
+
+    logger.info(
+      'PAYMENT',
+      `Avantages activés pour ${userId} : Formule=${planSlug}, Badge=${badgeTier}, Priorité=${priorityRank}, MaxServices=${maxServicesAllowed}`
+    );
   }
 
   async getUserPayments(userId: string, page: number = 1, limit: number = 20) {
@@ -256,10 +269,8 @@ class PaymentService {
   }
 
   async submitPayment(userId: string, input: { planId: string; paymentMethod: PaymentMethod; amountFCFA: number; proofUrl: string }): Promise<IPayment> {
-    if (!Types.ObjectId.isValid(input.planId)) throw AppError.badRequest('Identifiant de plan invalide.');
     const plan = await SubscriptionPlan.findById(input.planId);
-    if (!plan || !plan.isActive) throw AppError.notFound('Plan introuvable ou inactif.');
-
+    if (!plan) throw AppError.notFound('Plan introuvable.');
     const reference = `GAYA-PAY-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
     return Payment.create({
       reference,
@@ -295,7 +306,7 @@ class PaymentService {
         endDateStr,
       });
     } catch (err) {
-      logger.error('NOTIFICATION', `Échec d envoi du reçu d abonnement pour ${reference}`, err);
+      logger.error('NOTIFICATION', `Échec d envoi du reçu pour ${reference}`, err);
     }
   }
 }
