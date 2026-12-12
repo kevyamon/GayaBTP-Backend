@@ -15,6 +15,9 @@ import apiRouter from './routes';
 
 const app: Application = express();
 
+// Faire confiance au reverse proxy (Vercel / Render) pour req.ip et rate-limiting
+app.set('trust proxy', 1);
+
 // 1. En-tetes de securite et CORS
 app.use(helmetMiddleware);
 app.use(corsMiddleware);

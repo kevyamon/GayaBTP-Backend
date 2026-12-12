@@ -2,27 +2,41 @@ import mongoose from 'mongoose';
 import { env } from './env.config';
 import { logger } from '../utils/logger';
 
-export const connectDB = async (): Promise<void> => {
+let connectionPromise: Promise<typeof mongoose> | null = null;
+
+export const connectDB = async (exitOnFailure: boolean = true): Promise<void> => {
+  if (mongoose.connection.readyState === 1) {
+    return;
+  }
+
   try {
     mongoose.set('strictQuery', true);
 
     const connectionOptions: mongoose.ConnectOptions = {
       autoIndex: env.NODE_ENV === 'development',
-      maxPoolSize: 20,
+      maxPoolSize: 10,
       serverSelectionTimeoutMS: 5000,
       socketTimeoutMS: 45000,
     };
 
-    await mongoose.connect(env.MONGODB_URI, connectionOptions);
+    if (!connectionPromise) {
+      connectionPromise = mongoose.connect(env.MONGODB_URI, connectionOptions);
+    }
 
+    await connectionPromise;
     logger.info('SYSTEM', 'Connexion a la base de donnees MongoDB Atlas etablie avec succes');
   } catch (error) {
+    connectionPromise = null;
     logger.error('SYSTEM', 'Echec de la connexion initiale a MongoDB', error);
-    process.exit(1);
+    if (exitOnFailure) {
+      process.exit(1);
+    }
+    throw error;
   }
 };
 
 mongoose.connection.on('disconnected', () => {
+  connectionPromise = null;
   logger.warn('SYSTEM', 'Connexion MongoDB perdue. Tentative de reconnexion automatique...');
 });
 
