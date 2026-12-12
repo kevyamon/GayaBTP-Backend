@@ -37,6 +37,25 @@ export const authenticate = (
   }
 };
 
+export const optionalAuthenticate = (
+  req: Request,
+  _res: Response,
+  next: NextFunction
+): void => {
+  try {
+    const authHeader = req.headers.authorization;
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      const token = authHeader.split(' ')[1];
+      if (token) {
+        req.user = verifyAccessToken(token);
+      }
+    }
+  } catch {
+    // Jeton absent ou expiré : l'utilisateur reste anonyme sur les routes publiques
+  }
+  next();
+};
+
 export const authorize = (...allowedRoles: UserRole[]) => {
   return (req: Request, _res: Response, next: NextFunction): void => {
     if (!req.user) {

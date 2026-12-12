@@ -2,26 +2,27 @@ import { Types } from 'mongoose';
 import { Payment, IPayment, PaymentMethod } from '../models/payment.model';
 import { Subscription } from '../models/subscription.model';
 import { SubscriptionPlan } from '../models/subscriptionPlan.model';
-import { ProProfile, BadgeTier, PlanTierSlug } from '../models/proProfile.model';
 import { User } from '../models/user.model';
 import { AuditLog } from '../models/auditLog.model';
 import { geniusPayService, GeniusPayWebhookPayload } from './geniusPay.service';
+import { promoService } from './promo.service';
+import { applySubscriptionTier, sendSubscriptionReceipt } from './paymentTier.helper';
 import { notificationService } from './notification.service';
 import { socketService } from './socket.service';
-import { emailService } from './email.service';
 import { AppError } from '../utils/appError';
 import { logger } from '../utils/logger';
 
 export interface InitiatePaymentInput {
   planSlug: 'starter' | 'pro' | 'premium';
   paymentMethod: PaymentMethod;
+  promoCode?: string;
 }
 
 class PaymentService {
   async initiateSubscriptionPayment(
     userId: string,
     input: InitiatePaymentInput
-  ): Promise<{ checkoutUrl: string; reference: string; amountFCFA: number }> {
+  ): Promise<{ checkoutUrl: string; reference: string; amountFCFA: number; discountFCFA: number }> {
     const user = await User.findById(userId);
     if (!user) throw AppError.unauthorized('Utilisateur introuvable.');
 
@@ -46,7 +47,17 @@ class PaymentService {
       });
     }
 
-    const amountFCFA = plan.priceFCFA;
+    let amountFCFA = plan.priceFCFA;
+    let discountFCFA = 0;
+    let appliedPromoCode: string | undefined;
+
+    if (input.promoCode && input.promoCode.trim()) {
+      const preview = await promoService.validatePromoForAmount(input.promoCode, plan.priceFCFA);
+      amountFCFA = preview.finalAmountFCFA;
+      discountFCFA = preview.discountFCFA;
+      appliedPromoCode = preview.code;
+    }
+
     const reference = `GAYA-PAY-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
 
     const payment = await Payment.create({
@@ -54,6 +65,8 @@ class PaymentService {
       userId: user._id,
       planId: plan._id,
       amountFCFA,
+      promoCode: appliedPromoCode,
+      discountFCFA,
       paymentMethod: input.paymentMethod || 'wave',
       status: 'pending',
     });
@@ -73,7 +86,7 @@ class PaymentService {
     });
 
     logger.info('PAYMENT', `Session paiement initiée pour ${reference} (${amountFCFA} FCFA)`);
-    return { checkoutUrl: session.checkoutUrl, reference, amountFCFA };
+    return { checkoutUrl: session.checkoutUrl, reference, amountFCFA, discountFCFA };
   }
 
   async processGeniusPayWebhook(payload: GeniusPayWebhookPayload): Promise<boolean> {
@@ -107,6 +120,7 @@ class PaymentService {
       payment.status = 'verified';
       payment.verifiedAt = new Date();
       await payment.save();
+      await promoService.incrementPromoUsage(payment.promoCode);
 
       const startDate = new Date();
       const endDate = new Date(Date.now() + plan.durationDays * 24 * 60 * 60 * 1000);
@@ -120,7 +134,7 @@ class PaymentService {
         paymentId: payment._id,
       });
 
-      await this.applySubscriptionTier(payment.userId, subscription._id, plan.slug, endDate);
+      await applySubscriptionTier(payment.userId, subscription._id, plan.slug, endDate);
 
       await notificationService.createNotification({
         userId: payment.userId,
@@ -130,7 +144,7 @@ class PaymentService {
         data: { paymentId: payment._id.toString(), planSlug: plan.slug },
       });
 
-      this.sendSubscriptionReceipt(payment.userId, plan.name, payment.amountFCFA, payment.reference, endDate);
+      sendSubscriptionReceipt(payment.userId, plan.name, payment.amountFCFA, payment.reference, endDate);
       socketService.sendToAdmins('admin:new_payment', {
         reference: payment.reference,
         amount: payment.amountFCFA,
@@ -166,6 +180,7 @@ class PaymentService {
       payment.adminNotes = notes || 'Paiement approuve par l administration';
       payment.verifiedAt = new Date();
       await payment.save();
+      await promoService.incrementPromoUsage(payment.promoCode);
 
       const startDate = new Date();
       const endDate = new Date(Date.now() + plan.durationDays * 24 * 60 * 60 * 1000);
@@ -179,7 +194,7 @@ class PaymentService {
         paymentId: payment._id,
       });
 
-      await this.applySubscriptionTier(payment.userId, subscription._id, plan.slug, endDate);
+      await applySubscriptionTier(payment.userId, subscription._id, plan.slug, endDate);
 
       await notificationService.createNotification({
         userId: payment.userId,
@@ -189,7 +204,7 @@ class PaymentService {
         data: { paymentId: payment._id.toString(), planSlug: plan.slug },
       });
 
-      this.sendSubscriptionReceipt(payment.userId, plan.name, payment.amountFCFA, payment.reference, endDate);
+      sendSubscriptionReceipt(payment.userId, plan.name, payment.amountFCFA, payment.reference, endDate);
 
       await AuditLog.create({
         actor: { userId: new Types.ObjectId(adminUserId), email: adminEmail, role: 'admin' },
@@ -206,48 +221,6 @@ class PaymentService {
     }
 
     return payment;
-  }
-
-  /**
-   * Algorithme d'attribution des avantages métier selon la formule souscrite
-   */
-  private async applySubscriptionTier(
-    userId: Types.ObjectId,
-    subscriptionId: Types.ObjectId,
-    planSlug: string,
-    endDate: Date
-  ): Promise<void> {
-    const isPro = planSlug === 'pro';
-    const isPremium = planSlug === 'premium';
-
-    const badgeTier: BadgeTier = isPremium ? 'gold' : isPro ? 'silver' : 'bronze';
-    const priorityRank = isPremium ? 3 : isPro ? 2 : 1;
-    const maxServicesAllowed = isPremium ? 20 : isPro ? 5 : 1;
-    const isFeaturedHome = isPro || isPremium;
-    const unlimitedQuotes = isPro || isPremium;
-    const tierSlug: PlanTierSlug = (planSlug as PlanTierSlug) || 'starter';
-
-    await ProProfile.findOneAndUpdate(
-      { userId },
-      {
-        $set: {
-          subscriptionId,
-          planSlug: tierSlug,
-          badgeTier,
-          priorityRank,
-          maxServicesAllowed,
-          isFeaturedHome,
-          unlimitedQuotes,
-          subscriptionExpiresAt: endDate,
-          isVerified: true,
-        },
-      }
-    );
-
-    logger.info(
-      'PAYMENT',
-      `Avantages activés pour ${userId} : Formule=${planSlug}, Badge=${badgeTier}, Priorité=${priorityRank}, MaxServices=${maxServicesAllowed}`
-    );
   }
 
   async getUserPayments(userId: string, page: number = 1, limit: number = 20) {
@@ -281,33 +254,6 @@ class PaymentService {
       proofUrl: input.proofUrl,
       status: 'pending',
     });
-  }
-
-  private async sendSubscriptionReceipt(
-    userId: Types.ObjectId,
-    planName: string,
-    amountFCFA: number,
-    reference: string,
-    endDate: Date
-  ): Promise<void> {
-    try {
-      const user = await User.findById(userId).lean();
-      if (!user) return;
-      const endDateStr = endDate.toLocaleDateString('fr-FR', {
-        day: '2-digit',
-        month: 'long',
-        year: 'numeric',
-      });
-      await emailService.sendSubscriptionConfirmationEmail(user.email, {
-        userName: user.name,
-        planName,
-        amountFCFA,
-        reference,
-        endDateStr,
-      });
-    } catch (err) {
-      logger.error('NOTIFICATION', `Échec d envoi du reçu pour ${reference}`, err);
-    }
   }
 }
 

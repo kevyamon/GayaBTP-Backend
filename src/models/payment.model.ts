@@ -21,6 +21,8 @@ export interface IPayment extends Document {
   subscriptionId?: Types.ObjectId;
   planId: Types.ObjectId;
   amountFCFA: number;
+  promoCode?: string;
+  discountFCFA?: number;
   paymentMethod: PaymentMethod;
   status: PaymentStatus;
   proofUrl?: string;
@@ -58,6 +60,16 @@ const paymentSchema = new Schema<IPayment>(
     amountFCFA: {
       type: Number,
       required: true,
+      min: 0,
+    },
+    promoCode: {
+      type: String,
+      uppercase: true,
+      trim: true,
+    },
+    discountFCFA: {
+      type: Number,
+      default: 0,
       min: 0,
     },
     paymentMethod: {

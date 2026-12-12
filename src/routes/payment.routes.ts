@@ -13,6 +13,7 @@ const initiatePaymentSchema = z.object({
   paymentMethod: z
     .enum(['wave', 'mtn_momo', 'orange_money', 'moov_money', 'virement'])
     .default('wave'),
+  promoCode: z.string().trim().max(32).optional(),
 });
 
 // 1. Webhook public Genius Pay (authentification par signature cryptographique HMAC)

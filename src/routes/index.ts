@@ -15,6 +15,7 @@ import adminRoutes from './admin.routes';
 import configRoutes from './config.routes';
 import uploadRoutes from './upload.routes';
 import userRoutes from './user.routes';
+import engagementRoutes from './engagement.routes';
 
 const apiRouter = Router();
 
@@ -63,6 +64,9 @@ apiRouter.use('/config', configRoutes);
 
 // 15. Module Téléversement de Médias (Cloudinary)
 apiRouter.use('/upload', uploadRoutes);
+
+// 16. Module Promotions, Témoignages & Sondages
+apiRouter.use('/engagement', engagementRoutes);
 
 // Informations de statut de l'API v1
 apiRouter.get('/', (_req: Request, res: Response) => {
