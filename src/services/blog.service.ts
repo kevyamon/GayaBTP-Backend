@@ -1,5 +1,5 @@
 import { Types, FilterQuery } from 'mongoose';
-import { BlogPost, IBlogPost, BlogCategory } from '../models/blogPost.model';
+import { BlogPost, IBlogPost, BlogCategory, BlogStatus } from '../models/blogPost.model';
 import { AppError } from '../utils/appError';
 
 export interface QueryBlogInput {
@@ -47,6 +47,42 @@ class BlogService {
       BlogPost.find(query)
         .select('title slug excerpt coverImage category author publishedAt viewsCount tags')
         .sort({ publishedAt: -1 })
+        .skip(skip)
+        .limit(filters.limit)
+        .lean() as unknown as Partial<IBlogPost>[],
+      BlogPost.countDocuments(query),
+    ]);
+
+    return {
+      articles,
+      pagination: {
+        page: filters.page,
+        limit: filters.limit,
+        total,
+        totalPages: Math.ceil(total / filters.limit) || 1,
+      },
+    };
+  }
+
+  async getAdminArticles(filters: {
+    page: number;
+    limit: number;
+    status?: BlogStatus;
+    search?: string;
+  }): Promise<PaginatedBlogResult> {
+    const query: FilterQuery<IBlogPost> = {};
+    if (filters.status) {
+      query.status = filters.status;
+    }
+    if (filters.search) {
+      const searchRegex = new RegExp(filters.search.trim(), 'i');
+      query.$or = [{ title: searchRegex }, { excerpt: searchRegex }];
+    }
+
+    const skip = (filters.page - 1) * filters.limit;
+    const [articles, total] = await Promise.all([
+      BlogPost.find(query)
+        .sort({ updatedAt: -1 })
         .skip(skip)
         .limit(filters.limit)
         .lean() as unknown as Partial<IBlogPost>[],
@@ -125,9 +161,19 @@ class BlogService {
       throw AppError.badRequest('Identifiant d article invalide.');
     }
 
+    const existing = await BlogPost.findById(id);
+    if (!existing) {
+      throw AppError.notFound('Article introuvable.');
+    }
+
+    const updatePayload: Partial<IBlogPost> = { ...input };
+    if (input.status === 'published' && !existing.publishedAt) {
+      updatePayload.publishedAt = new Date();
+    }
+
     const article = await BlogPost.findByIdAndUpdate(
       id,
-      { $set: input },
+      { $set: updatePayload },
       { new: true, runValidators: true }
     );
 

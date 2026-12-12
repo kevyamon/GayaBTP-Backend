@@ -1,5 +1,5 @@
 import { Types, FilterQuery } from 'mongoose';
-import { School, ISchool } from '../models/school.model';
+import { School, ISchool, SchoolStatus } from '../models/school.model';
 import { AppError } from '../utils/appError';
 
 export interface QuerySchoolsInput {
@@ -46,6 +46,47 @@ class SchoolService {
     const [schools, total] = await Promise.all([
       School.find(query)
         .sort({ name: 1 })
+        .skip(skip)
+        .limit(filters.limit)
+        .lean() as unknown as Partial<ISchool>[],
+      School.countDocuments(query),
+    ]);
+
+    return {
+      schools,
+      pagination: {
+        page: filters.page,
+        limit: filters.limit,
+        total,
+        totalPages: Math.ceil(total / filters.limit) || 1,
+      },
+    };
+  }
+
+  async getAdminSchools(filters: {
+    page: number;
+    limit: number;
+    status?: SchoolStatus;
+    search?: string;
+  }): Promise<PaginatedSchoolsResult> {
+    const query: FilterQuery<ISchool> = {};
+    if (filters.status) {
+      query.status = filters.status;
+    }
+    if (filters.search) {
+      const escaped = filters.search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const searchRegex = new RegExp(escaped, 'i');
+      query.$or = [
+        { name: searchRegex },
+        { city: searchRegex },
+        { address: searchRegex },
+      ];
+    }
+
+    const skip = (filters.page - 1) * filters.limit;
+    const [schools, total] = await Promise.all([
+      School.find(query)
+        .sort({ updatedAt: -1 })
         .skip(skip)
         .limit(filters.limit)
         .lean() as unknown as Partial<ISchool>[],

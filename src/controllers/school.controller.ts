@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { schoolService } from '../services/school.service';
 import { getParam } from '../utils/params.util';
+import { SchoolStatus } from '../models/school.model';
 
 class SchoolController {
   async getSchools(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -16,6 +17,30 @@ class SchoolController {
         limit,
         city,
         specialty,
+        search,
+      });
+
+      res.status(200).json({
+        success: true,
+        data: result.schools,
+        pagination: result.pagination,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async getAdminSchools(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const page = parseInt(req.query.page as string, 10) || 1;
+      const limit = parseInt(req.query.limit as string, 10) || 20;
+      const status = req.query.status as SchoolStatus | undefined;
+      const search = req.query.search as string | undefined;
+
+      const result = await schoolService.getAdminSchools({
+        page,
+        limit,
+        status,
         search,
       });
 

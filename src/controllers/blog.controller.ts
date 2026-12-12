@@ -1,7 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { blogService } from '../services/blog.service';
 import { AppError } from '../utils/appError';
-import { BlogCategory } from '../models/blogPost.model';
+import { BlogCategory, BlogStatus } from '../models/blogPost.model';
 import { getParam } from '../utils/params.util';
 
 class BlogController {
@@ -19,6 +19,30 @@ class BlogController {
         category,
         search,
         tag,
+      });
+
+      res.status(200).json({
+        success: true,
+        data: result.articles,
+        pagination: result.pagination,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async getAdminArticles(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const page = parseInt(req.query.page as string, 10) || 1;
+      const limit = parseInt(req.query.limit as string, 10) || 20;
+      const status = req.query.status as BlogStatus | undefined;
+      const search = req.query.search as string | undefined;
+
+      const result = await blogService.getAdminArticles({
+        page,
+        limit,
+        status,
+        search,
       });
 
       res.status(200).json({
