@@ -3,7 +3,7 @@ import { Subscription } from '../models/subscription.model';
 import { SubscriptionPlan, ISubscriptionPlan } from '../models/subscriptionPlan.model';
 import { IProProfile } from '../models/proProfile.model';
 import { AppError } from '../utils/appError';
-import { env } from '../config/env.config';
+import { systemSettingService } from './systemSetting.service';
 
 export interface EffectiveQuotas {
   planName: string;
@@ -28,8 +28,8 @@ class SubscriptionService {
   };
 
   async getEffectiveQuotas(userId: Types.ObjectId | string): Promise<EffectiveQuotas> {
-    // Si la plateforme est en mode gratuit, tous les professionnels beneficient de quotas etendus
-    if (env.COMMERCIAL_MODE === 'free') {
+    // Si la plateforme est en mode gratuit (piloté depuis le Dashboard Admin), quotas étendus
+    if (await systemSettingService.isFreeModeActive()) {
       return {
         planName: 'Offre Decouverte Gratuite',
         planSlug: 'premium',

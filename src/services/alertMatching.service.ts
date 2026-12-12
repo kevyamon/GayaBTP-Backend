@@ -6,49 +6,70 @@ import { notificationService } from './notification.service';
 import { emailService } from './email.service';
 import { logger } from '../utils/logger';
 
-class AlertMatchingService {
-  private isMatch(alert: IAlert, listing: IListing): boolean {
-    // 1. Filtrage par type de bien
-    if (alert.propertyType && alert.propertyType !== listing.propertyType) {
-      return false;
-    }
+export interface MatchableAlert {
+  propertyType?: string;
+  city?: string;
+  district?: string;
+  minPrice?: number;
+  maxPrice?: number;
+  minSurface?: number;
+  titleType?: string;
+}
 
-    // 2. Filtrage par ville (insensible a la casse)
-    if (
-      alert.city &&
-      alert.city.trim().toLowerCase() !== listing.city.trim().toLowerCase()
-    ) {
-      return false;
-    }
+export interface MatchableListing {
+  propertyType: string;
+  city: string;
+  district?: string;
+  priceFCFA: number;
+  surfaceM2: number;
+  titleType: string;
+}
 
-    // 3. Filtrage par commune / district
+export const isAlertMatch = (alert: MatchableAlert, listing: MatchableListing): boolean => {
+  // 1. Filtrage par type de bien
+  if (alert.propertyType && alert.propertyType !== listing.propertyType) {
+    return false;
+  }
+
+  // 2. Filtrage par ville (insensible à la casse)
+  if (alert.city && alert.city.trim().toLowerCase() !== listing.city.trim().toLowerCase()) {
+    return false;
+  }
+
+  // 3. Filtrage par commune / district (exige une correspondance si l'alerte précise une commune)
+  if (alert.district) {
     if (
-      alert.district &&
-      listing.district &&
+      !listing.district ||
       alert.district.trim().toLowerCase() !== listing.district.trim().toLowerCase()
     ) {
       return false;
     }
+  }
 
-    // 4. Filtrage par fourchette de prix
-    if (alert.minPrice !== undefined && listing.priceFCFA < alert.minPrice) {
-      return false;
-    }
-    if (alert.maxPrice !== undefined && listing.priceFCFA > alert.maxPrice) {
-      return false;
-    }
+  // 4. Filtrage par fourchette de prix
+  if (alert.minPrice !== undefined && listing.priceFCFA < alert.minPrice) {
+    return false;
+  }
+  if (alert.maxPrice !== undefined && listing.priceFCFA > alert.maxPrice) {
+    return false;
+  }
 
-    // 5. Filtrage par surface minimale
-    if (alert.minSurface !== undefined && listing.surfaceM2 < alert.minSurface) {
-      return false;
-    }
+  // 5. Filtrage par surface minimale
+  if (alert.minSurface !== undefined && listing.surfaceM2 < alert.minSurface) {
+    return false;
+  }
 
-    // 6. Filtrage par type de titre foncier
-    if (alert.titleType && alert.titleType !== listing.titleType) {
-      return false;
-    }
+  // 6. Filtrage par type de titre foncier
+  if (alert.titleType && alert.titleType !== listing.titleType) {
+    return false;
+  }
 
-    return true;
+  return true;
+};
+
+class AlertMatchingService {
+  private isMatch(alert: IAlert, listing: IListing): boolean {
+    return isAlertMatch(alert, listing);
   }
 
   async matchListingAgainstAlerts(listing: IListing): Promise<number> {

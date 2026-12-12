@@ -1,6 +1,7 @@
 # Fichiers de dépendances et build
 node_modules/
 dist/
+dist-test/
 build/
 .tsbuildinfo
 

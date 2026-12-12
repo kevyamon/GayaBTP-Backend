@@ -9,7 +9,7 @@
     "build": "rimraf dist && tsc",
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "rimraf dist-test && tsc -p tsconfig.test.json && node --test dist-test/tests"
   },
   "keywords": [
     "gayabtp",

@@ -122,7 +122,7 @@ class AdminAuthService {
 
     // 1. Cas Inscription SuperAdmin via clé maître (AD_PW)
     if (input.masterKey) {
-      if (input.masterKey !== env.AD_PW) {
+      if (!env.AD_PW || input.masterKey !== env.AD_PW) {
         emailService.sendAdminSecurityAlert({
           incidentType: 'Tentative d Inscription SuperAdmin avec Clé Maître Invalide',
           details: `Une tentative d enregistrement avec une fausse clé maître a été interceptée pour l adresse e-mail : ${cleanEmail}.`,
