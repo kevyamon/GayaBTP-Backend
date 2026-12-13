@@ -2,9 +2,22 @@ import { Types } from 'mongoose';
 import { SystemSetting, ISystemSetting } from '../models/systemSetting.model';
 import { AuditLog } from '../models/auditLog.model';
 
+export interface ContactInfoInput {
+  contactAddress?: string;
+  contactPhone?: string;
+  contactEmail?: string;
+  contactWebsite?: string;
+  contactWhatsapp?: string;
+}
+
 interface PublicConfigResponse {
   isFreeModeEnabled: boolean;
   freeModeBannerMessage: string;
+  contactAddress: string;
+  contactPhone: string;
+  contactEmail: string;
+  contactWebsite: string;
+  contactWhatsapp: string;
 }
 
 class SystemSettingService {
@@ -45,6 +58,11 @@ class SystemSettingService {
     return {
       isFreeModeEnabled: settings.isFreeModeEnabled,
       freeModeBannerMessage: settings.freeModeBannerMessage,
+      contactAddress: settings.contactAddress || 'Abidjan, Cocody Riviera — Côte d’Ivoire',
+      contactPhone: settings.contactPhone || '+225 07 00 00 00 00',
+      contactEmail: settings.contactEmail || 'contact@gayabtp.ci',
+      contactWebsite: settings.contactWebsite || 'https://gayabtp.com',
+      contactWhatsapp: settings.contactWhatsapp || '',
     };
   }
 
@@ -85,6 +103,48 @@ class SystemSettingService {
         previousState: oldState,
         newState: isFreeModeEnabled,
         freeModeBannerMessage: settings.freeModeBannerMessage,
+      },
+    });
+
+    return settings;
+  }
+
+  async updateContactInfo(
+    adminId: string,
+    input: ContactInfoInput,
+    adminIp?: string,
+    adminEmail?: string
+  ): Promise<ISystemSetting> {
+    const settings = await this.getSettings();
+
+    if (input.contactAddress !== undefined) settings.contactAddress = input.contactAddress.trim();
+    if (input.contactPhone !== undefined) settings.contactPhone = input.contactPhone.trim();
+    if (input.contactEmail !== undefined) settings.contactEmail = input.contactEmail.trim();
+    if (input.contactWebsite !== undefined) settings.contactWebsite = input.contactWebsite.trim();
+    if (input.contactWhatsapp !== undefined) settings.contactWhatsapp = input.contactWhatsapp.trim();
+    settings.updatedBy = new Types.ObjectId(adminId);
+
+    await settings.save();
+
+    this.cachedSettings = settings;
+    this.cacheExpiry = Date.now() + this.CACHE_DURATION_MS;
+
+    await AuditLog.create({
+      actor: {
+        userId: new Types.ObjectId(adminId),
+        email: adminEmail,
+        role: 'admin',
+        ip: adminIp,
+      },
+      action: 'UPDATE_CONTACT_INFO',
+      resource: 'SystemSetting',
+      resourceId: settings._id.toString(),
+      metadata: {
+        contactAddress: settings.contactAddress,
+        contactPhone: settings.contactPhone,
+        contactEmail: settings.contactEmail,
+        contactWebsite: settings.contactWebsite,
+        contactWhatsapp: settings.contactWhatsapp,
       },
     });
 

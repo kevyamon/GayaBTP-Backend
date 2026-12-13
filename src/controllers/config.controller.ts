@@ -56,6 +56,27 @@ class ConfigController {
       next(error);
     }
   }
+
+  async updateContactInfo(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      if (!req.user) {
+        throw AppError.unauthorized();
+      }
+      const updated = await systemSettingService.updateContactInfo(
+        req.user.userId,
+        req.body,
+        req.ip,
+        req.user.email
+      );
+      res.status(200).json({
+        success: true,
+        data: updated,
+        message: 'Informations de contact mises à jour avec succès.',
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
 }
 
 export const configController = new ConfigController();
