@@ -9,6 +9,8 @@ import { Alert } from '../models/alert.model';
 import { JobOffer } from '../models/jobOffer.model';
 import { AuditLog, IAuditLog } from '../models/auditLog.model';
 import { AppError } from '../utils/appError';
+import { env } from '../config/env.config';
+import { adminUserService } from './adminUser.service';
 
 export interface DashboardStats {
   totalUsers: number;
@@ -24,6 +26,18 @@ export interface DashboardStats {
 
 class AdminService {
   async getDashboardStats(): Promise<DashboardStats> {
+    const superAdminEmail = (env.ADMIN_EMAIL || '').toLowerCase().trim();
+    const firstAdmin = await User.findOne({ role: 'admin' })
+      .sort({ createdAt: 1 })
+      .select('_id')
+      .lean();
+
+    const userFilterConditions: FilterQuery<IUser>[] = [];
+    if (superAdminEmail) userFilterConditions.push({ email: { $ne: superAdminEmail } });
+    if (firstAdmin) userFilterConditions.push({ _id: { $ne: firstAdmin._id } });
+    const visibleUsersQuery: FilterQuery<IUser> =
+      userFilterConditions.length > 0 ? { $and: userFilterConditions } : {};
+
     const [
       totalUsers,
       totalPros,
@@ -35,7 +49,7 @@ class AdminService {
       totalJobs,
       verifiedPayments,
     ] = await Promise.all([
-      User.countDocuments(),
+      User.countDocuments(visibleUsersQuery),
       ProProfile.countDocuments(),
       Listing.countDocuments({ status: { $ne: 'archived' } }),
       VerificationRequest.countDocuments({ status: 'pending' }),
@@ -65,49 +79,15 @@ class AdminService {
   }
 
   async getUsers(page: number = 1, limit: number = 20, search?: string, role?: UserRole, status?: UserStatus) {
-    const query: FilterQuery<IUser> = {};
-    if (role) query.role = role;
-    if (status) query.status = status;
-    if (search) {
-      const regex = new RegExp(search.trim(), 'i');
-      query.$or = [{ name: regex }, { email: regex }, { phone: regex }];
-    }
-
-    const skip = (page - 1) * limit;
-    const [users, total] = await Promise.all([
-      User.find(query).sort({ createdAt: -1 }).skip(skip).limit(limit).lean() as unknown as IUser[],
-      User.countDocuments(query),
-    ]);
-
-    return { users, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) || 1 } };
+    return adminUserService.getUsers(page, limit, search, role, status);
   }
 
   async updateUserStatus(userId: string, status: UserStatus, adminUserId: string, adminEmail: string) {
-    if (!Types.ObjectId.isValid(userId)) throw AppError.badRequest('Identifiant utilisateur invalide.');
-    const user = await User.findByIdAndUpdate(userId, { $set: { status } }, { new: true });
-    if (!user) throw AppError.notFound('Utilisateur introuvable.');
-
-    await AuditLog.create({
-      actor: { userId: new Types.ObjectId(adminUserId), email: adminEmail, role: 'admin' },
-      action: `admin_updated_user_status_to_${status}`,
-      resource: 'user',
-      resourceId: userId,
-    });
-    return user;
+    return adminUserService.updateUserStatus(userId, status, undefined, adminUserId, adminEmail);
   }
 
   async updateUserRole(userId: string, role: UserRole, adminUserId: string, adminEmail: string) {
-    if (!Types.ObjectId.isValid(userId)) throw AppError.badRequest('Identifiant utilisateur invalide.');
-    const user = await User.findByIdAndUpdate(userId, { $set: { role } }, { new: true });
-    if (!user) throw AppError.notFound('Utilisateur introuvable.');
-
-    await AuditLog.create({
-      actor: { userId: new Types.ObjectId(adminUserId), email: adminEmail, role: 'admin' },
-      action: `admin_updated_user_role_to_${role}`,
-      resource: 'user',
-      resourceId: userId,
-    });
-    return user;
+    return adminUserService.updateUserRole(userId, role, undefined, adminUserId, adminEmail);
   }
 
   async getListings(page: number = 1, limit: number = 20, status?: ListingStatus) {
