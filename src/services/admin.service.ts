@@ -114,6 +114,21 @@ class AdminService {
     return listing;
   }
 
+  async deleteListing(listingId: string, adminUserId: string, adminEmail: string) {
+    if (!Types.ObjectId.isValid(listingId)) throw AppError.badRequest('Identifiant d annonce invalide.');
+    const listing = await Listing.findByIdAndDelete(listingId);
+    if (!listing) throw AppError.notFound('Annonce introuvable.');
+
+    await AuditLog.create({
+      actor: { userId: new Types.ObjectId(adminUserId), email: adminEmail, role: 'admin' },
+      action: 'admin_deleted_listing',
+      resource: 'listing',
+      resourceId: listingId,
+      metadata: { title: listing.title },
+    });
+    return listing;
+  }
+
   async getPayments(page: number = 1, limit: number = 20, status?: PaymentStatus) {
     const query: FilterQuery<IPayment> = status ? { status } : {};
     const skip = (page - 1) * limit;

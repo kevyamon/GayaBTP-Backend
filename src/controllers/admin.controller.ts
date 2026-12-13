@@ -5,6 +5,7 @@ import { adminUserService } from '../services/adminUser.service';
 import { paymentService } from '../services/payment.service';
 import { verificationService } from '../services/verification.service';
 import { contentSeedService } from '../services/contentSeed.service';
+import { listingSeedService } from '../services/listingSeed.service';
 import {
   REFRESH_COOKIE_NAME,
   getRefreshCookieOptions,
@@ -280,6 +281,30 @@ class AdminController {
       if (!req.user) throw AppError.unauthorized();
       const result = await contentSeedService.seedDefaultContent(req.user.userId, req.user.email);
       res.status(200).json({ success: true, data: result });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async seedListings(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      if (!req.user) throw AppError.unauthorized();
+      const result = await listingSeedService.seedDefaultListings(req.user.userId, req.user.email);
+      res.status(200).json({ success: true, data: result });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async deleteListing(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      if (!req.user) throw AppError.unauthorized();
+      await adminService.deleteListing(
+        getParam(req.params.id),
+        req.user.userId,
+        req.user.email
+      );
+      res.status(200).json({ success: true, message: 'Annonce supprimée définitivement.' });
     } catch (error) {
       next(error);
     }

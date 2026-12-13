@@ -74,6 +74,8 @@ router.post(
 // Modération des annonces immobilières
 router.get('/listings', adminController.getListings);
 router.patch('/listings/:id/moderate', adminController.moderateListing);
+router.delete('/listings/:id', adminController.deleteListing);
+router.post('/seed-listings', adminController.seedListings);
 
 // Validation et audit des paiements d'abonnements
 router.get('/payments', adminController.getPayments);
