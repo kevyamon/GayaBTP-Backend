@@ -4,6 +4,7 @@ import { adminAuthService } from '../services/adminAuth.service';
 import { adminUserService } from '../services/adminUser.service';
 import { paymentService } from '../services/payment.service';
 import { verificationService } from '../services/verification.service';
+import { contentSeedService } from '../services/contentSeed.service';
 import {
   REFRESH_COOKIE_NAME,
   getRefreshCookieOptions,
@@ -269,6 +270,16 @@ class AdminController {
       const limit = parseInt(req.query.limit as string, 10) || 30;
       const result = await adminService.getAuditLogs(page, limit);
       res.status(200).json({ success: true, data: result.logs, pagination: result.pagination });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async seedContent(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      if (!req.user) throw AppError.unauthorized();
+      const result = await contentSeedService.seedDefaultContent(req.user.userId, req.user.email);
+      res.status(200).json({ success: true, data: result });
     } catch (error) {
       next(error);
     }

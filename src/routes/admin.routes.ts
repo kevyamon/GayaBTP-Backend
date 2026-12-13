@@ -86,4 +86,7 @@ router.post('/verifications/:id/review', adminController.reviewVerification);
 // Consultation du registre d'audit des actions administratives
 router.get('/logs', adminController.getAuditLogs);
 
+// Importation idempotente du contenu de base (Blog, FAQ, Écoles, Portails Fonciers)
+router.post('/seed-content', adminController.seedContent);
+
 export default router;
