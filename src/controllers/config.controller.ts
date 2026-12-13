@@ -43,7 +43,8 @@ class ConfigController {
         req.user.userId,
         Boolean(isFreeModeEnabled),
         freeModeBannerMessage,
-        adminIp
+        adminIp,
+        req.user.email
       );
 
       res.status(200).json({

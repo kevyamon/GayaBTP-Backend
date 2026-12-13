@@ -52,7 +52,8 @@ class SystemSettingService {
     adminId: string,
     isFreeModeEnabled: boolean,
     freeModeBannerMessage?: string,
-    adminIp?: string
+    adminIp?: string,
+    adminEmail?: string
   ): Promise<ISystemSetting> {
     const settings = await this.getSettings();
 
@@ -73,6 +74,8 @@ class SystemSettingService {
     await AuditLog.create({
       actor: {
         userId: new Types.ObjectId(adminId),
+        email: adminEmail,
+        role: 'admin',
         ip: adminIp,
       },
       action: 'TOGGLE_FREE_MODE',

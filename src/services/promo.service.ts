@@ -131,9 +131,19 @@ class PromoService {
     }>
   ): Promise<IPromoCode> {
     if (!Types.ObjectId.isValid(id)) throw AppError.badRequest('Identifiant invalide.');
+    const existing = await PromoCode.findById(id).lean();
+    if (!existing) throw AppError.notFound('Code promotionnel introuvable.');
+
     const updateData: Record<string, unknown> = { ...input };
-    if (input.startsAt) updateData.startsAt = new Date(input.startsAt);
-    if (input.endsAt) updateData.endsAt = new Date(input.endsAt);
+    const nextStartsAt = input.startsAt ? new Date(input.startsAt) : new Date(existing.startsAt);
+    const nextEndsAt = input.endsAt ? new Date(input.endsAt) : new Date(existing.endsAt);
+
+    if (nextEndsAt <= nextStartsAt) {
+      throw AppError.badRequest('La date de fin doit être postérieure à la date de début.');
+    }
+
+    if (input.startsAt) updateData.startsAt = nextStartsAt;
+    if (input.endsAt) updateData.endsAt = nextEndsAt;
 
     const promo = await PromoCode.findByIdAndUpdate(
       id,

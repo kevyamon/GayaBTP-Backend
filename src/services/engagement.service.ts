@@ -74,7 +74,7 @@ class EngagementService {
     if (!updated) throw AppError.notFound('Témoignage introuvable.');
 
     await AuditLog.create({
-      actor: { userId: new Types.ObjectId(adminId) },
+      actor: { userId: new Types.ObjectId(adminId), role: 'admin' },
       action: 'MODERATE_TESTIMONIAL',
       resource: 'Testimonial',
       resourceId: id,
