@@ -4,6 +4,7 @@ import { Faq } from '../models/faq.model';
 import { School } from '../models/school.model';
 import { BlogPost } from '../models/blogPost.model';
 import { AuditLog } from '../models/auditLog.model';
+import { socketService } from './socket.service';
 
 export interface SeedContentResult {
   portals: number;
@@ -242,6 +243,7 @@ class ContentSeedService {
         resource: 'content',
         metadata: { ...result },
       });
+      socketService.emitContentUpdated('all', 'seeded');
     }
 
     return result;

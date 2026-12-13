@@ -11,6 +11,7 @@ import { AuditLog, IAuditLog } from '../models/auditLog.model';
 import { AppError } from '../utils/appError';
 import { env } from '../config/env.config';
 import { adminUserService } from './adminUser.service';
+import { socketService } from './socket.service';
 
 export interface DashboardStats {
   totalUsers: number;
@@ -111,6 +112,7 @@ class AdminService {
       resource: 'listing',
       resourceId: listingId,
     });
+    socketService.emitListingsUpdated('moderated', listingId, status);
     return listing;
   }
 
@@ -126,6 +128,7 @@ class AdminService {
       resourceId: listingId,
       metadata: { title: listing.title },
     });
+    socketService.emitListingsUpdated('deleted', listingId);
     return listing;
   }
 

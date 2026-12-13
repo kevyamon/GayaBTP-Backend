@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 import { SystemSetting, ISystemSetting } from '../models/systemSetting.model';
 import { AuditLog } from '../models/auditLog.model';
+import { socketService } from './socket.service';
 
 export interface ContactInfoInput {
   contactAddress?: string;
@@ -106,6 +107,16 @@ class SystemSettingService {
       },
     });
 
+    socketService.emitConfigUpdated({
+      isFreeModeEnabled: settings.isFreeModeEnabled,
+      freeModeBannerMessage: settings.freeModeBannerMessage,
+      contactAddress: settings.contactAddress || 'Abidjan, Cocody Riviera — Côte d’Ivoire',
+      contactPhone: settings.contactPhone || '+225 07 00 00 00 00',
+      contactEmail: settings.contactEmail || 'contact@gayabtp.ci',
+      contactWebsite: settings.contactWebsite || 'https://gayabtp.com',
+      contactWhatsapp: settings.contactWhatsapp || '',
+    });
+
     return settings;
   }
 
@@ -146,6 +157,16 @@ class SystemSettingService {
         contactWebsite: settings.contactWebsite,
         contactWhatsapp: settings.contactWhatsapp,
       },
+    });
+
+    socketService.emitConfigUpdated({
+      isFreeModeEnabled: settings.isFreeModeEnabled,
+      freeModeBannerMessage: settings.freeModeBannerMessage,
+      contactAddress: settings.contactAddress || 'Abidjan, Cocody Riviera — Côte d’Ivoire',
+      contactPhone: settings.contactPhone || '+225 07 00 00 00 00',
+      contactEmail: settings.contactEmail || 'contact@gayabtp.ci',
+      contactWebsite: settings.contactWebsite || 'https://gayabtp.com',
+      contactWhatsapp: settings.contactWhatsapp || '',
     });
 
     return settings;

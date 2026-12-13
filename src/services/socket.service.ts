@@ -123,6 +123,33 @@ class SocketService {
   getOnlineUsersCount(): number {
     return this.connectedUsers.size;
   }
+
+  disconnectUser(userId: string): void {
+    const socketIds = this.connectedUsers.get(userId);
+    if (!this.io || !socketIds) return;
+    const ids = Array.from(socketIds);
+    setTimeout(() => {
+      ids.forEach((socketId) => {
+        const socket = this.io?.sockets.sockets.get(socketId);
+        socket?.disconnect(true);
+      });
+    }, 350);
+  }
+
+  emitConfigUpdated(payload: Record<string, unknown>): void {
+    this.broadcast('config:updated', payload);
+    this.sendToAdmins('admin:refresh', { resource: 'config', at: Date.now() });
+  }
+
+  emitContentUpdated(resource: string, action: string, id?: string): void {
+    this.broadcast('content:updated', { resource, action, id, at: Date.now() });
+    this.sendToAdmins('admin:refresh', { resource, at: Date.now() });
+  }
+
+  emitListingsUpdated(action: string, id?: string, status?: string): void {
+    this.broadcast('listings:updated', { action, id, status, at: Date.now() });
+    this.sendToAdmins('admin:refresh', { resource: 'listings', at: Date.now() });
+  }
 }
 
 export const socketService = new SocketService();

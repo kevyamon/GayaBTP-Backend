@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 import { Listing } from '../models/listing.model';
 import { AuditLog } from '../models/auditLog.model';
+import { socketService } from './socket.service';
 
 export interface SeedListingsResult {
   listings: number;
@@ -104,6 +105,7 @@ class ListingSeedService {
       resource: 'listing',
       metadata: { count: DEFAULT_LISTINGS.length },
     });
+    socketService.emitListingsUpdated('seeded');
 
     return { listings: DEFAULT_LISTINGS.length };
   }

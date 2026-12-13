@@ -2,6 +2,7 @@ import { Types } from 'mongoose';
 import { PromoCode, IPromoCode, PromoDiscountType, PromoStatus } from '../models/promoCode.model';
 import { SubscriptionPlan } from '../models/subscriptionPlan.model';
 import { AuditLog } from '../models/auditLog.model';
+import { socketService } from './socket.service';
 import { AppError } from '../utils/appError';
 
 const DEFAULT_PLAN_PRICES: Record<'starter' | 'pro' | 'premium', number> = {
@@ -115,6 +116,7 @@ class PromoService {
       resourceId: promo._id.toString(),
       metadata: { code: promo.code, discountType: promo.discountType, discountValue: promo.discountValue },
     });
+    socketService.emitContentUpdated('promos', 'created', promo._id.toString());
 
     return promo;
   }
@@ -151,6 +153,7 @@ class PromoService {
       { new: true, runValidators: true }
     );
     if (!promo) throw AppError.notFound('Code promotionnel introuvable.');
+    socketService.emitContentUpdated('promos', 'updated', id);
     return promo;
   }
 
@@ -158,6 +161,7 @@ class PromoService {
     if (!Types.ObjectId.isValid(id)) throw AppError.badRequest('Identifiant invalide.');
     const deleted = await PromoCode.findByIdAndDelete(id);
     if (!deleted) throw AppError.notFound('Code promotionnel introuvable.');
+    socketService.emitContentUpdated('promos', 'deleted', id);
   }
 }
 

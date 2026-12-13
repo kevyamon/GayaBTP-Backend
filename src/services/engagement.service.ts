@@ -7,6 +7,7 @@ import {
 } from '../models/testimonial.model';
 import { SurveyResponse, ISurveyResponse } from '../models/surveyResponse.model';
 import { AuditLog } from '../models/auditLog.model';
+import { socketService } from './socket.service';
 import { AppError } from '../utils/appError';
 
 class EngagementService {
@@ -80,6 +81,7 @@ class EngagementService {
       resourceId: id,
       metadata: { status, displayMode: updated.displayMode },
     });
+    socketService.emitContentUpdated('testimonials', 'moderated', id);
 
     return updated;
   }
@@ -88,6 +90,7 @@ class EngagementService {
     if (!Types.ObjectId.isValid(id)) throw AppError.badRequest('Identifiant invalide.');
     const deleted = await Testimonial.findByIdAndDelete(id);
     if (!deleted) throw AppError.notFound('Témoignage introuvable.');
+    socketService.emitContentUpdated('testimonials', 'deleted', id);
   }
 
   async submitSurvey(

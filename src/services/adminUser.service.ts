@@ -9,6 +9,7 @@ import { AuditLog } from '../models/auditLog.model';
 import { AppError } from '../utils/appError';
 import { logger } from '../utils/logger';
 import { env } from '../config/env.config';
+import { socketService } from './socket.service';
 
 export interface User360Details {
   user: IUser;
@@ -192,6 +193,17 @@ class AdminUserService {
     });
 
     logger.info('SECURITY', `Statut utilisateur mis à jour (${userId} -> ${status}) par ${adminEmail}`);
+
+    if (status === 'suspended') {
+      socketService.sendToUser(userId, 'user:force-logout', {
+        status,
+        reason: reason || 'Votre compte a été suspendu par un administrateur.',
+        at: Date.now(),
+      });
+      socketService.disconnectUser(userId);
+    }
+    socketService.sendToAdmins('admin:refresh', { resource: 'users', at: Date.now() });
+
     return user;
   }
 
@@ -237,6 +249,14 @@ class AdminUserService {
     });
 
     logger.info('SECURITY', `Rôle utilisateur modifié (${userId} -> ${role}) par ${adminEmail}`);
+
+    socketService.sendToUser(userId, 'user:role-updated', {
+      role,
+      reason: reason || undefined,
+      at: Date.now(),
+    });
+    socketService.sendToAdmins('admin:refresh', { resource: 'users', at: Date.now() });
+
     return user;
   }
 
