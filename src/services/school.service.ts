@@ -1,6 +1,7 @@
 import { Types, FilterQuery } from 'mongoose';
 import { School, ISchool, SchoolStatus } from '../models/school.model';
 import { AppError } from '../utils/appError';
+import { socketService } from './socket.service';
 
 export interface QuerySchoolsInput {
   city?: string;
@@ -117,11 +118,32 @@ class SchoolService {
     return school as unknown as ISchool;
   }
 
-  async createSchool(input: Partial<ISchool>): Promise<ISchool> {
-    return School.create({
+  async submitPublicSchool(input: Partial<ISchool>): Promise<ISchool> {
+    const cleanName = (input.name || '').trim();
+    const existing = await School.findOne({
+      name: new RegExp(`^${cleanName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'),
+    }).lean();
+    if (existing) {
+      throw AppError.conflict('Cet établissement est déjà enregistré ou en cours de validation.');
+    }
+
+    const school = await School.create({
       ...input,
-      status: 'published',
+      name: cleanName,
+      status: 'pending',
     });
+
+    socketService.emitContentUpdated('schools', 'submitted', school._id.toString());
+    return school;
+  }
+
+  async createSchool(input: Partial<ISchool>): Promise<ISchool> {
+    const school = await School.create({
+      ...input,
+      status: input.status || 'published',
+    });
+    socketService.emitContentUpdated('schools', 'created', school._id.toString());
+    return school;
   }
 
   async updateSchool(id: string, input: Partial<ISchool>): Promise<ISchool> {
@@ -139,6 +161,7 @@ class SchoolService {
       throw AppError.notFound('Etablissement introuvable.');
     }
 
+    socketService.emitContentUpdated('schools', 'updated', id);
     return school;
   }
 
@@ -151,6 +174,7 @@ class SchoolService {
     if (!deleted) {
       throw AppError.notFound('Etablissement introuvable.');
     }
+    socketService.emitContentUpdated('schools', 'deleted', id);
   }
 }
 

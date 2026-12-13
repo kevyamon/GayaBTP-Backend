@@ -66,6 +66,19 @@ class SchoolController {
     }
   }
 
+  async submitSchool(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const school = await schoolService.submitPublicSchool(req.body);
+      res.status(201).json({
+        success: true,
+        data: school,
+        message: 'Votre établissement a été soumis et sera publié après validation par notre équipe.',
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async createSchool(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const school = await schoolService.createSchool(req.body);

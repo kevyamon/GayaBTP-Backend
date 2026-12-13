@@ -2,14 +2,17 @@ import { Router } from 'express';
 import { schoolController } from '../controllers/school.controller';
 import { authenticate, authorize } from '../middlewares/auth.middleware';
 import { validate } from '../middlewares/validate.middleware';
-import { createSchoolSchema, updateSchoolSchema } from '../schemas/content.schema';
+import { createSchoolSchema, updateSchoolSchema, submitSchoolSchema } from '../schemas/content.schema';
 
 const router = Router();
 
 // Consultation publique de l'annuaire des etablissements techniques
 router.get('/', schoolController.getSchools);
 
-// Consultation complète pour l'administration (publiés et archivés)
+// Soumission publique d'un établissement (en attente de validation admin)
+router.post('/submit', validate({ body: submitSchoolSchema }), schoolController.submitSchool);
+
+// Consultation complète pour l'administration (publiés, en attente et archivés)
 router.get('/admin/all', authenticate, authorize('admin'), schoolController.getAdminSchools);
 
 // Consultation d'un etablissement par ID

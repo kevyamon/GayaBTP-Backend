@@ -51,7 +51,7 @@ export const createFaqSchema = z.object({
 
 export const updateFaqSchema = createFaqSchema.partial();
 
-const SCHOOL_STATUSES = ['published', 'archived'] as const;
+const SCHOOL_STATUSES = ['pending', 'published', 'archived'] as const;
 
 export const createSchoolSchema = z.object({
   name: z.string().trim().min(2, 'Le nom est obligatoire').max(150),
@@ -67,6 +67,8 @@ export const createSchoolSchema = z.object({
 });
 
 export const updateSchoolSchema = createSchoolSchema.partial();
+
+export const submitSchoolSchema = createSchoolSchema.omit({ status: true });
 
 export const createPortalSchema = z.object({
   name: z.string().trim().min(2, 'Le nom du portail est obligatoire').max(120),

@@ -1,6 +1,6 @@
 import { Schema, model, Document, Model, Types } from 'mongoose';
 
-export type SchoolStatus = 'published' | 'archived';
+export type SchoolStatus = 'pending' | 'published' | 'archived';
 
 export interface ISchool extends Document {
   _id: Types.ObjectId;
@@ -68,7 +68,7 @@ const schoolSchema = new Schema<ISchool>(
     },
     status: {
       type: String,
-      enum: ['published', 'archived'],
+      enum: ['pending', 'published', 'archived'],
       default: 'published',
       index: true,
     },
