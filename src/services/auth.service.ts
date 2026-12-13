@@ -19,6 +19,20 @@ import { logger } from '../utils/logger';
 
 export type { SafeUser, SafeProProfile, AuthTokens, AuthResult };
 
+export interface GooglePendingProfile {
+  email: string;
+  name: string;
+  avatar: string;
+}
+
+export interface GoogleAuthResult {
+  needsRegistration?: boolean;
+  googleProfile?: GooglePendingProfile;
+  user?: SafeUser;
+  proProfile?: SafeProProfile | null;
+  tokens?: AuthTokens;
+}
+
 class AuthService {
   async registerParticulier(input: RegisterParticulierInput): Promise<AuthResult> {
     const existing = await User.findOne({ email: input.email }).lean();
@@ -110,7 +124,7 @@ class AuthService {
     };
   }
 
-  async loginWithGoogle(idToken: string): Promise<AuthResult> {
+  async loginWithGoogle(idToken: string): Promise<GoogleAuthResult> {
     let payload: { email?: string; email_verified?: string | boolean; name?: string; picture?: string; sub?: string };
     try {
       const googleRes = await axios.get(
@@ -126,34 +140,35 @@ class AuthService {
     }
 
     const email = payload.email.toLowerCase().trim();
-    let user = await User.findOne({ email });
+    const user = await User.findOne({ email });
 
     if (!user) {
-      const randomPassword = Math.random().toString(36).slice(-12) + '!Gaya2026';
-      user = await User.create({
-        name: payload.name || email.split('@')[0],
-        email,
-        password: randomPassword,
-        avatar: payload.picture || '',
-        role: 'particulier',
-        status: 'active',
-      });
-      logger.info('AUTH', `Compte créé via Google OAuth : ${email}`);
-    } else if (user.status === 'suspended') {
+      logger.info('AUTH', `Nouveau compte Google détecté (redirection choix du rôle) : ${email}`);
+      return {
+        needsRegistration: true,
+        googleProfile: {
+          email,
+          name: payload.name || email.split('@')[0],
+          avatar: payload.picture || '',
+        },
+      };
+    }
+
+    if (user.status === 'suspended') {
       throw AppError.forbidden('Ce compte est suspendu. Veuillez contacter le support.');
-    } else {
-      let isChanged = false;
-      if (payload.name && payload.name !== user.name) {
-        user.name = payload.name;
-        isChanged = true;
-      }
-      if (payload.picture && payload.picture !== user.avatar) {
-        user.avatar = payload.picture;
-        isChanged = true;
-      }
-      if (isChanged) {
-        await user.save();
-      }
+    }
+
+    let isChanged = false;
+    if (payload.name && payload.name !== user.name) {
+      user.name = payload.name;
+      isChanged = true;
+    }
+    if (payload.picture && payload.picture !== user.avatar) {
+      user.avatar = payload.picture;
+      isChanged = true;
+    }
+    if (isChanged) {
+      await user.save();
     }
 
     let proProfile = null;
@@ -163,6 +178,7 @@ class AuthService {
 
     const tokens = this.generateTokens(user._id.toString(), user.role, user.email, user.tokenVersion);
     return {
+      needsRegistration: false,
       user: user.toJSON() as unknown as SafeUser,
       proProfile: proProfile ? (proProfile.toJSON() as unknown as SafeProProfile) : null,
       tokens,

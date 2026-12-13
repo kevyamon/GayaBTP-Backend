@@ -98,6 +98,21 @@ class AuthController {
       const { idToken } = req.body;
       const result = await authService.loginWithGoogle(idToken);
 
+      if (result.needsRegistration) {
+        res.status(200).json({
+          success: true,
+          data: {
+            needsRegistration: true,
+            googleProfile: result.googleProfile,
+          },
+        });
+        return;
+      }
+
+      if (!result.tokens || !result.user) {
+        throw AppError.unauthorized('Impossible de finaliser la connexion Google.');
+      }
+
       res.cookie(
         REFRESH_COOKIE_NAME,
         result.tokens.refreshToken,
@@ -107,6 +122,7 @@ class AuthController {
       res.status(200).json({
         success: true,
         data: {
+          needsRegistration: false,
           user: result.user,
           proProfile: result.proProfile,
           accessToken: result.tokens.accessToken,
