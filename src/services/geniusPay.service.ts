@@ -129,6 +129,43 @@ class GeniusPayService {
     }
   }
 
+  async checkPaymentStatus(
+    reference: string
+  ): Promise<{ status: string; amount: number; reference: string } | null> {
+    if (!this.apiKey || !this.apiSecret || !reference) return null;
+
+    try {
+      const response = await fetch(`${this.baseUrl}/payments/${encodeURIComponent(reference)}`, {
+        method: 'GET',
+        headers: {
+          Accept: 'application/json',
+          'X-API-Key': this.apiKey,
+          'X-API-Secret': this.apiSecret,
+        },
+      });
+
+      if (!response.ok) return null;
+      const json = (await response.json()) as {
+        success?: boolean;
+        data?: {
+          status?: string;
+          amount?: number;
+          reference?: string;
+        };
+      };
+
+      if (!json?.data?.status) return null;
+      return {
+        status: String(json.data.status).toLowerCase(),
+        amount: Number(json.data.amount || 0),
+        reference: String(json.data.reference || reference),
+      };
+    } catch (err) {
+      logger.warn('PAYMENT', `Impossible de vérifier le statut Genius Pay pour ${reference}`);
+      return null;
+    }
+  }
+
   verifyWebhookSignature(rawBody: string, signature: string, timestampHeader?: string): boolean {
     if (!this.webhookSecret) {
       if (env.NODE_ENV !== 'production') return true;

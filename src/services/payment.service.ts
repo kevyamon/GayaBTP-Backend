@@ -1,14 +1,11 @@
 import { Types } from 'mongoose';
 import { Payment, IPayment, PaymentMethod } from '../models/payment.model';
-import { Subscription } from '../models/subscription.model';
 import { SubscriptionPlan } from '../models/subscriptionPlan.model';
 import { User } from '../models/user.model';
 import { AuditLog } from '../models/auditLog.model';
 import { geniusPayService, GeniusPayWebhookPayload } from './geniusPay.service';
 import { promoService } from './promo.service';
-import { applySubscriptionTier, sendSubscriptionReceipt } from './paymentTier.helper';
-import { notificationService } from './notification.service';
-import { socketService } from './socket.service';
+import { activatePaymentSubscription } from './paymentActivation.helper';
 import { AppError } from '../utils/appError';
 import { logger } from '../utils/logger';
 
@@ -17,6 +14,9 @@ export interface InitiatePaymentInput {
   paymentMethod: PaymentMethod;
   promoCode?: string;
 }
+
+const SUCCESS_STATUSES = new Set(['completed', 'successful', 'paid', 'succeeded']);
+const FAILURE_EVENTS = new Set(['payment.failed', 'payment.cancelled', 'payment.expired']);
 
 class PaymentService {
   async initiateSubscriptionPayment(
@@ -85,79 +85,122 @@ class PaymentService {
       },
     });
 
-    logger.info('PAYMENT', `Session paiement initiée pour ${reference} (${amountFCFA} FCFA)`);
+    if (session.providerReference) {
+      payment.gatewayReference = session.providerReference;
+      await payment.save();
+    }
+
+    logger.info(
+      'PAYMENT',
+      `Session paiement initiée : ref=${reference}, gatewayRef=${session.providerReference || 'N/A'} (${amountFCFA} FCFA)`
+    );
     return { checkoutUrl: session.checkoutUrl, reference, amountFCFA, discountFCFA };
   }
 
   async processGeniusPayWebhook(payload: GeniusPayWebhookPayload): Promise<boolean> {
-    const orderRef = payload.data.metadata?.order_id || payload.data.reference;
-    const payment = await Payment.findOne({
-      $or: [{ reference: orderRef }, { reference: payload.data.reference }],
-    });
+    const eventName = String(payload.event || '').toLowerCase();
+    if (eventName === 'payment.initiated' || eventName === 'webhook.test') {
+      logger.info('PAYMENT', `Événement Genius Pay ignoré sans rejet : ${eventName}`);
+      return true;
+    }
 
+    const orderRef = payload.data?.metadata?.order_id;
+    const providerRef = payload.data?.reference;
+    const paymentId = payload.data?.metadata?.paymentId || payload.data?.metadata?.payment_id;
+
+    const searchClauses: Array<Record<string, unknown>> = [];
+    if (orderRef) searchClauses.push({ reference: orderRef });
+    if (providerRef) {
+      searchClauses.push({ reference: providerRef });
+      searchClauses.push({ gatewayReference: providerRef });
+    }
+    if (paymentId && Types.ObjectId.isValid(String(paymentId))) {
+      searchClauses.push({ _id: new Types.ObjectId(String(paymentId)) });
+    }
+
+    const payment = searchClauses.length ? await Payment.findOne({ $or: searchClauses }) : null;
     if (!payment) {
-      logger.warn('PAYMENT', `Webhook reçu pour référence inconnue : ${orderRef}`);
+      logger.warn('PAYMENT', `Webhook reçu pour référence inconnue : ${orderRef || providerRef || 'N/A'}`);
       return false;
     }
 
     if (payment.status === 'verified') return true;
 
+    const statusLower = String(payload.data?.status || '').toLowerCase();
     const isSuccess =
-      payload.event === 'payment.success' &&
-      (payload.data.status === 'completed' || (payload.data.status as string) === 'successful');
+      eventName === 'payment.success' ||
+      eventName === 'payment.completed' ||
+      SUCCESS_STATUSES.has(statusLower);
 
     if (isSuccess) {
-      if (payload.data.amount < payment.amountFCFA) {
+      const paidAmount = Number(payload.data?.amount || 0);
+      if (paidAmount > 0 && paidAmount < payment.amountFCFA) {
         payment.status = 'rejected';
-        payment.adminNotes = `Fraude bloquée: montant payé (${payload.data.amount}) < montant requis (${payment.amountFCFA})`;
+        payment.adminNotes = `Fraude bloquée: montant payé (${paidAmount}) < montant requis (${payment.amountFCFA})`;
         await payment.save();
         return false;
       }
 
-      const plan = await SubscriptionPlan.findById(payment.planId);
-      if (!plan) return false;
+      if (providerRef && !payment.gatewayReference) {
+        payment.gatewayReference = providerRef;
+      }
 
-      payment.status = 'verified';
-      payment.verifiedAt = new Date();
-      await payment.save();
-      await promoService.incrementPromoUsage(payment.promoCode);
-
-      const startDate = new Date();
-      const endDate = new Date(Date.now() + plan.durationDays * 24 * 60 * 60 * 1000);
-
-      const subscription = await Subscription.create({
-        userId: payment.userId,
-        planId: plan._id,
-        status: 'active',
-        startDate,
-        endDate,
-        paymentId: payment._id,
-      });
-
-      await applySubscriptionTier(payment.userId, subscription._id, plan.slug, endDate);
-
-      await notificationService.createNotification({
-        userId: payment.userId,
-        type: 'PAYMENT_VERIFIED',
-        title: 'Abonnement activé avec succès',
-        message: `Votre abonnement ${plan.name} est actif jusqu au ${endDate.toLocaleDateString('fr-FR')}.`,
-        data: { paymentId: payment._id.toString(), planSlug: plan.slug },
-      });
-
-      sendSubscriptionReceipt(payment.userId, plan.name, payment.amountFCFA, payment.reference, endDate);
-      socketService.sendToAdmins('admin:new_payment', {
-        reference: payment.reference,
-        amount: payment.amountFCFA,
-        planName: plan.name,
-      });
-
-      return true;
-    } else {
-      payment.status = 'rejected';
-      payment.adminNotes = `Paiement non complété. Événement : ${payload.event}, Statut : ${payload.data.status}`;
-      await payment.save();
+      await activatePaymentSubscription(payment, true);
       return true;
     }
+
+    if (FAILURE_EVENTS.has(eventName) || ['failed', 'cancelled', 'expired'].includes(statusLower)) {
+      payment.status = 'rejected';
+      payment.adminNotes = `Paiement non complété. Événement : ${payload.event}, Statut : ${payload.data?.status}`;
+      await payment.save();
+    }
+
+    return true;
+  }
+
+  async verifyAndReconcilePayment(
+    userId: string,
+    reference: string
+  ): Promise<{ payment: IPayment; activated: boolean }> {
+    const payment = await Payment.findOne({
+      userId: new Types.ObjectId(userId),
+      $or: [{ reference }, { gatewayReference: reference }],
+    }).populate('planId', 'name slug priceFCFA durationDays');
+
+    if (!payment) {
+      throw AppError.notFound('Transaction introuvable pour ce compte.');
+    }
+
+    if (payment.status === 'verified') {
+      return { payment, activated: true };
+    }
+
+    const candidates = [payment.gatewayReference, payment.reference].filter(
+      (v): v is string => Boolean(v)
+    );
+
+    for (const candidate of candidates) {
+      const remote = await geniusPayService.checkPaymentStatus(candidate);
+      if (!remote) continue;
+
+      if (SUCCESS_STATUSES.has(remote.status)) {
+        if (remote.amount > 0 && remote.amount < payment.amountFCFA) {
+          logger.warn('PAYMENT', `Montant insuffisant à la réconciliation : ${payment.reference}`);
+          return { payment, activated: false };
+        }
+        await activatePaymentSubscription(payment, true);
+        return { payment, activated: true };
+      }
+
+      if (['failed', 'cancelled', 'expired'].includes(remote.status)) {
+        payment.status = 'rejected';
+        payment.adminNotes = `Statut vérifié auprès de Genius Pay : ${remote.status}`;
+        await payment.save();
+        return { payment, activated: false };
+      }
+    }
+
+    return { payment, activated: false };
   }
 
   async adminVerifyPayment(
@@ -171,47 +214,18 @@ class PaymentService {
     const payment = await Payment.findById(paymentId);
     if (!payment) throw AppError.notFound('Paiement introuvable.');
 
-    const plan = await SubscriptionPlan.findById(payment.planId);
-    if (!plan) throw AppError.notFound('Plan introuvable.');
-
     if (action === 'approve') {
-      payment.status = 'verified';
       payment.adminValidatorId = new Types.ObjectId(adminUserId);
       payment.adminNotes = notes || 'Paiement approuve par l administration';
-      payment.verifiedAt = new Date();
-      await payment.save();
-      await promoService.incrementPromoUsage(payment.promoCode);
-
-      const startDate = new Date();
-      const endDate = new Date(Date.now() + plan.durationDays * 24 * 60 * 60 * 1000);
-
-      const subscription = await Subscription.create({
-        userId: payment.userId,
-        planId: plan._id,
-        status: 'active',
-        startDate,
-        endDate,
-        paymentId: payment._id,
-      });
-
-      await applySubscriptionTier(payment.userId, subscription._id, plan.slug, endDate);
-
-      await notificationService.createNotification({
-        userId: payment.userId,
-        type: 'PAYMENT_VERIFIED',
-        title: 'Paiement validé — Formule activée',
-        message: `Votre abonnement ${plan.name} est validé jusqu au ${endDate.toLocaleDateString('fr-FR')}.`,
-        data: { paymentId: payment._id.toString(), planSlug: plan.slug },
-      });
-
-      sendSubscriptionReceipt(payment.userId, plan.name, payment.amountFCFA, payment.reference, endDate);
+      const activated = await activatePaymentSubscription(payment, false);
+      if (!activated) throw AppError.notFound('Plan introuvable.');
 
       await AuditLog.create({
         actor: { userId: new Types.ObjectId(adminUserId), email: adminEmail, role: 'admin' },
         action: 'admin_approved_payment',
         resource: 'payment',
         resourceId: payment._id.toString(),
-        metadata: { amount: payment.amountFCFA, plan: plan.name },
+        metadata: { amount: payment.amountFCFA, plan: activated.planName },
       });
     } else {
       payment.status = 'rejected';
@@ -227,7 +241,7 @@ class PaymentService {
     const skip = (page - 1) * limit;
     const [payments, total] = await Promise.all([
       Payment.find({ userId })
-        .populate('planId', 'name priceFCFA durationDays')
+        .populate('planId', 'name slug priceFCFA durationDays')
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limit)

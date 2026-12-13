@@ -17,6 +17,7 @@ export type PaymentStatus =
 export interface IPayment extends Document {
   _id: Types.ObjectId;
   reference: string;
+  gatewayReference?: string;
   userId: Types.ObjectId;
   subscriptionId?: Types.ObjectId;
   planId: Types.ObjectId;
@@ -39,6 +40,11 @@ const paymentSchema = new Schema<IPayment>(
       type: String,
       required: true,
       unique: true,
+      trim: true,
+      index: true,
+    },
+    gatewayReference: {
+      type: String,
       trim: true,
       index: true,
     },

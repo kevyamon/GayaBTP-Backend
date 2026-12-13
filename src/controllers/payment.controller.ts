@@ -82,6 +82,25 @@ class PaymentController {
     }
   }
 
+  async verifyPaymentStatus(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      if (!req.user) throw AppError.unauthorized();
+      const reference = String(req.params.reference || '').trim();
+      if (!reference) throw AppError.badRequest('Référence de paiement manquante.');
+
+      const result = await paymentService.verifyAndReconcilePayment(
+        req.user.userId,
+        reference
+      );
+      res.status(200).json({
+        success: true,
+        data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async submitVerification(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       if (!req.user) throw AppError.unauthorized();

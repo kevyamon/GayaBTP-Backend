@@ -36,6 +36,9 @@ router.post('/', authorize('professionnel'), paymentController.submitPayment);
 // Historique des règlements de l'utilisateur connecté
 router.get('/my', paymentController.getMyPayments);
 
+// Vérification active et réconciliation immédiate auprès de Genius Pay
+router.get('/verify/:reference', paymentController.verifyPaymentStatus);
+
 // Dépôt et consultation de dossier de certification GayaBTP
 router.post('/verification', authorize('professionnel'), paymentController.submitVerification);
 router.get('/verification/my', authorize('professionnel'), paymentController.getMyVerification);
