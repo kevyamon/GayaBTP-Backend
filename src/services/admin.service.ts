@@ -140,7 +140,7 @@ class AdminService {
     const [payments, total] = await Promise.all([
       Payment.find(query)
         .populate('userId', 'name email phone')
-        .populate('planId', 'name priceFCFA')
+        .populate('planId', 'name slug priceFCFA durationDays')
         .populate('adminValidatorId', 'name email')
         .sort({ createdAt: -1 })
         .skip(skip)
