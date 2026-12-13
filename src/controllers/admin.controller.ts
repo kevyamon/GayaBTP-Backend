@@ -6,6 +6,7 @@ import { paymentService } from '../services/payment.service';
 import { verificationService } from '../services/verification.service';
 import { contentSeedService } from '../services/contentSeed.service';
 import { listingSeedService } from '../services/listingSeed.service';
+import { retentionCleanupService } from '../services/retentionCleanup.service';
 import {
   REFRESH_COOKIE_NAME,
   getRefreshCookieOptions,
@@ -305,6 +306,16 @@ class AdminController {
         req.user.email
       );
       res.status(200).json({ success: true, message: 'Annonce supprimée définitivement.' });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async runRetentionCleanup(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      if (!req.user) throw AppError.unauthorized();
+      const summary = await retentionCleanupService.runArchiveAndCleanup();
+      res.status(200).json({ success: true, data: summary });
     } catch (error) {
       next(error);
     }

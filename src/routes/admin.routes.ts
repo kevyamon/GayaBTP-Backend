@@ -91,4 +91,7 @@ router.get('/logs', adminController.getAuditLogs);
 // Importation idempotente du contenu de base (Blog, FAQ, Écoles, Portails Fonciers)
 router.post('/seed-content', adminController.seedContent);
 
+// Exécution manuelle de l'archivage e-mail + purge 30j (paiements, logs, sondages)
+router.post('/retention/run', adminController.runRetentionCleanup);
+
 export default router;

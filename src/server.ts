@@ -3,6 +3,7 @@ import app from './app';
 import { env } from './config/env.config';
 import { connectDB, closeDB } from './config/db.config';
 import { socketService } from './services/socket.service';
+import { retentionCleanupService } from './services/retentionCleanup.service';
 import { logger } from './utils/logger';
 
 const server = http.createServer(app);
@@ -21,6 +22,7 @@ const startServer = async (): Promise<void> => {
         'SYSTEM',
         `Serveur GayaBTP (HTTP & WebSocket) démarré avec succès sur le port ${env.PORT} en mode [${env.NODE_ENV}]`
       );
+      retentionCleanupService.startScheduler();
     });
   } catch (error) {
     logger.error('SYSTEM', 'Erreur fatale lors du démarrage du serveur', error);
@@ -31,6 +33,7 @@ const startServer = async (): Promise<void> => {
 // 3. Arret propre en cas de signal de terminaison (SIGINT / SIGTERM)
 const handleGracefulShutdown = (signal: string) => {
   logger.info('SYSTEM', `Signal ${signal} recu. Fermeture propre du serveur en cours...`);
+  retentionCleanupService.stopScheduler();
   server.close(async () => {
     await closeDB();
     logger.info('SYSTEM', 'Serveur et base de donnees arretes avec succes.');
