@@ -52,7 +52,7 @@ class ProService {
 
     const [pros, total] = await Promise.all([
       ProProfile.find(query)
-        .populate('userId', 'name avatar')
+        .populate('userId', 'name avatar coverImage email phone')
         .sort({ priorityRank: -1, isVerified: -1, createdAt: -1 })
         .skip(skip)
         .limit(filters.limit)
@@ -77,7 +77,7 @@ class ProService {
     }
 
     const pro = await ProProfile.findById(id)
-      .populate('userId', 'name avatar email phone')
+      .populate('userId', 'name avatar coverImage email phone')
       .lean();
 
     if (!pro || !pro.isActive) {
