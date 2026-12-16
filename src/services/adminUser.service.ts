@@ -240,6 +240,22 @@ class AdminUserService {
     );
     if (!user) throw AppError.notFound('Utilisateur introuvable.');
 
+    if (role === 'professionnel') {
+      const existingPro = await ProProfile.findOne({ userId: user._id }).lean();
+      if (!existingPro) {
+        await ProProfile.create({
+          userId: user._id,
+          category: 'btp_ingenierie',
+          accountType: 'entreprise',
+          companyName: user.name || 'Entreprise BTP',
+          specialties: ['Bâtiment & Travaux Publics'],
+          city: user.city || 'Abidjan',
+          phoneWhatsApp: user.phone || '+22500000000',
+          email: user.email,
+        });
+      }
+    }
+
     await AuditLog.create({
       actor: { userId: new Types.ObjectId(adminUserId), email: adminEmail, role: 'admin' },
       action: `admin_updated_user_role_to_${role}`,

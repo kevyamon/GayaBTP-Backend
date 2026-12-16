@@ -12,9 +12,11 @@ import {
   RegisterParticulierInput,
   RegisterProInput,
   LoginInput,
+  UpgradeToProInput,
 } from '../schemas/auth.schema';
 import { SafeUser, SafeProProfile, AuthTokens, AuthResult } from '../types/auth.types';
 import { emailService } from './email.service';
+import { socketService } from './socket.service';
 import { logger } from '../utils/logger';
 
 export type { SafeUser, SafeProProfile, AuthTokens, AuthResult };
@@ -245,6 +247,49 @@ class AuthService {
     user.password = newPass;
     user.tokenVersion += 1;
     await user.save();
+  }
+
+  async upgradeToPro(userId: string, input: UpgradeToProInput): Promise<AuthResult> {
+    const user = await User.findById(userId);
+    if (!user) throw AppError.notFound('Utilisateur introuvable.');
+    if (user.role === 'admin') {
+      throw AppError.forbidden('Un compte administrateur ne peut pas être converti.');
+    }
+    if (user.role === 'professionnel') {
+      throw AppError.conflict('Votre compte est déjà un compte Professionnel BTP.');
+    }
+
+    let proProfile = await ProProfile.findOne({ userId: user._id });
+    if (!proProfile) {
+      proProfile = await ProProfile.create({
+        userId: user._id,
+        category: input.category,
+        accountType: input.accountType,
+        companyName: input.companyName.trim(),
+        specialties: input.specialties,
+        city: input.city.trim(),
+        district: input.district?.trim() || undefined,
+        phoneWhatsApp: input.phoneWhatsApp.trim(),
+        email: user.email,
+        bio: input.bio?.trim() || '',
+      });
+    }
+
+    user.role = 'professionnel';
+    user.city = input.city.trim();
+    if (!user.phone) user.phone = input.phoneWhatsApp.trim();
+    user.tokenVersion += 1;
+    await user.save();
+
+    socketService.sendToAdmins('admin:refresh', { resource: 'users', at: Date.now() });
+    logger.info('AUTH', `Compte particulier converti en Professionnel BTP : ${user.email}`);
+
+    const tokens = this.generateTokens(user._id.toString(), user.role, user.email, user.tokenVersion);
+    return {
+      user: user.toJSON() as unknown as SafeUser,
+      proProfile: proProfile.toJSON() as unknown as SafeProProfile,
+      tokens,
+    };
   }
 
   private generateTokens(userId: string, role: UserRole, email: string, tokenVersion: number): AuthTokens {

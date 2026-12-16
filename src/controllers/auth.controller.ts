@@ -220,6 +220,33 @@ class AuthController {
     }
   }
 
+  async upgradeToPro(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      if (!req.user) throw AppError.unauthorized();
+      const result = await authService.upgradeToPro(req.user.userId, req.body);
+
+      res.cookie(
+        REFRESH_COOKIE_NAME,
+        result.tokens.refreshToken,
+        getRefreshCookieOptions()
+      );
+
+      res.status(200).json({
+        success: true,
+        data: {
+          user: result.user,
+          proProfile: result.proProfile,
+          accessToken: result.tokens.accessToken,
+          tokens: {
+            accessToken: result.tokens.accessToken,
+          },
+        },
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async changePassword(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       if (!req.user) {

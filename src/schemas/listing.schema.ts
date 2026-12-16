@@ -43,7 +43,7 @@ export const createListingSchema = z.object({
     .trim(),
   district: z.string().trim().optional(),
   neighborhood: z.string().trim().optional(),
-  titleType: titleTypeEnum,
+  titleType: titleTypeEnum.default('autre'),
   coordinates: z
     .object({
       lat: z.number().min(-90).max(90),

@@ -14,6 +14,7 @@ import {
   forgotPasswordSchema,
   resetPasswordSchema,
   changePasswordSchema,
+  upgradeToProSchema,
 } from '../schemas/auth.schema';
 
 const router = Router();
@@ -66,6 +67,13 @@ router.post(
   authenticate,
   validate({ body: changePasswordSchema }),
   authController.changePassword
+);
+
+router.post(
+  '/upgrade-to-pro',
+  authenticate,
+  validate({ body: upgradeToProSchema }),
+  authController.upgradeToPro
 );
 
 // Demande de code OTP pour mot de passe oublié

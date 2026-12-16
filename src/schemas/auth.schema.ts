@@ -123,6 +123,19 @@ export const changePasswordSchema = z.object({
 
 export type RegisterParticulierInput = z.infer<typeof registerParticulierSchema>;
 export type RegisterProInput = z.infer<typeof registerProSchema>;
+
+export const upgradeToProSchema = z.object({
+  category: z.string().trim().min(2, 'Catégorie métier obligatoire').default('btp_ingenierie'),
+  accountType: z.enum(['entreprise', 'cabinet', 'artisan', 'independant', 'bureau_etude']).default('entreprise'),
+  companyName: z.string().trim().min(2, 'Le nom ou raison sociale est obligatoire').max(150),
+  specialties: z.array(z.string().trim()).min(1, 'Sélectionnez au moins une spécialité'),
+  city: z.string().trim().min(2, 'La ville est obligatoire'),
+  district: z.string().trim().optional(),
+  phoneWhatsApp: z.string().trim().min(8, 'Numéro WhatsApp valide obligatoire'),
+  bio: z.string().trim().max(2000).optional(),
+});
+
+export type UpgradeToProInput = z.infer<typeof upgradeToProSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type GoogleAuthInput = z.infer<typeof googleAuthSchema>;
 export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
